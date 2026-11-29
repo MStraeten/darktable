@@ -70,6 +70,7 @@
 #include "develop/imageop_gui.h"
 #include "develop/imageop_math.h"
 #include "common/imagebuf.h"
+#include "common/math.h"
 #include "common/iop_profile.h"
 #include "common/spektra_fetch.h"
 #include "common/opencl.h"
@@ -2677,7 +2678,7 @@ void process(dt_iop_module_t *self,
       for(size_t k = 0; k < npix; k++)
       {
         const float density = mono ? (plane[k * 3 + 0] + plane[k * 3 + 1] + plane[k * 3 + 2])
-                                         / 3.0f
+                                         * DT_ONE_THIRD
                                    : plane[k * 3 + channel_idx];
         pos[k] = sf_grain_curve_pos(&layers, density, channel_idx);
       }
@@ -2724,7 +2725,7 @@ void process(dt_iop_module_t *self,
       for(size_t k = 0; k < npix; k++)
       {
         const float density = mono ? (plane[k * 3 + 0] + plane[k * 3 + 1] + plane[k * 3 + 2])
-                                         / 3.0f
+                                         * DT_ONE_THIRD
                                    : plane[k * 3 + channel_idx];
         const float delta = (sum[k] - density) * amount;
         if(mono)

@@ -52,6 +52,7 @@ constant sampler_t samplerA = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_NONE    
 
 #define DT_2PI_F 6.28318530717958647693f
 #define INVERSE_SQRT_3 0.5773502691896258f
+#define DT_ONE_THIRD 0x1.555556p-2f // the float nearest to 1/3, as in src/common/math.h
 
 #define LUT_ELEM 512 // gamut LUT number of elements:
 
