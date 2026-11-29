@@ -30,6 +30,7 @@ public static const float M_PI_4f = 0.78539816339744830962f;
 public static const float M_SQRT2_F = 1.41421356237309504880f;
 public static const float DT_2PI_F = 6.28318530717958647693f;
 public static const float INVERSE_SQRT_3 = 0.5773502691896258f;
+public static const float DT_ONE_THIRD = 0x1.555556p-2f; // the float nearest to 1/3, as in ../common.h
 
 public static const int LUT_ELEM = 512; // gamut LUT number of elements
 

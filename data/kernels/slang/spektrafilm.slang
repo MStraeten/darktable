@@ -506,7 +506,7 @@ void spektrafilm_grain_gen_raw_sl(uint3 gid : SV_DispatchThreadID,
   if(x >= w || y >= h) return;
   const int k = y * w + x;
   const float4 d4 = dens[k];
-  const float density = mono != 0 ? fp32_div(d4.x + d4.y + d4.z, 3.0f)
+  const float density = mono != 0 ? (d4.x + d4.y + d4.z) * DT_ONE_THIRD
                                   : (channel_idx == 0 ? d4.x : (channel_idx == 1 ? d4.y : d4.z));
   const int lstride = max_sub * 3;
   const int idx = sl_idx * 3 + channel_idx;
@@ -543,7 +543,7 @@ void spektrafilm_grain_finalize_channel(uint3 gid : SV_DispatchThreadID,
   if(x >= w || y >= h) return;
   const int k = y * w + x;
   const float4 d4 = dens[k];
-  const float density = mono != 0 ? fp32_div(d4.x + d4.y + d4.z, 3.0f)
+  const float density = mono != 0 ? (d4.x + d4.y + d4.z) * DT_ONE_THIRD
                                   : (channel_idx == 0 ? d4.x : (channel_idx == 1 ? d4.y : d4.z));
   const float g = acc[k] - dmin_ch;
   const float delta = (g - density) * amount;
