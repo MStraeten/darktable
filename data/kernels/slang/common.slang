@@ -30,6 +30,7 @@ public static const float M_PI_4f = 0.78539816339744830962f;
 public static const float M_SQRT2_F = 1.41421356237309504880f;
 public static const float DT_2PI_F = 6.28318530717958647693f;
 public static const float INVERSE_SQRT_3 = 0.5773502691896258f;
+public static const float DT_ONE_THIRD = 0x1.555556p-2f; // the float nearest to 1/3, as in ../common.h
 
 public static const int LUT_ELEM = 512; // gamut LUT number of elements
 
@@ -109,6 +110,16 @@ public vector<float, N> dt_cbrt_refined<let N : int>(vector<float, N> x)
   vector<float, N> r;
   for(int k = 0; k < N; k++) r[k] = dt_cbrt_refined(x[k]);
   return r;
+}
+
+// see sqrt_refined() in ../common.h: one Newton step on the exact fma
+// residual, as the backend sqrt() is not correctly rounded (3 ULP in Vulkan)
+public float dt_sqrt_refined(float x)
+{
+  const float y = sqrt(x);
+  if(!(y > 0.0f) || isinf(y)) return y;
+  const float residual = fma(-y, y, x);
+  return fma(residual, fp32_div(0.5f, y), y);
 }
 
 public float dt_fast_hypot(float x, float y) { return dt_hypot(x, y); }
