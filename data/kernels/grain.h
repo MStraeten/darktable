@@ -91,24 +91,12 @@ typedef uint uint32_t;
 #define fminf fmin
 #define fmaf fma
 /* OpenCL C allows 2.5 ULP for '/' and 3 ULP for sqrt(), the host rounds both
-   correctly. GRAIN_DIV is common.h's fp32_div(), so the including .cl must
-   include common.h first. grain_sqrt_cl() refines the device sqrt() with one
-   Newton step on the exact fma residual. With DT_OPENCL_FAST both fall back
-   to the plain operation, as fp32_div() and cbrt_refined() do; the sqrt stays
+   correctly. GRAIN_DIV and GRAIN_SQRT are common.h's fp32_div() and
+   sqrt_refined(), so the including .cl must include common.h first. With
+   DT_OPENCL_FAST both fall back to the plain operation; the sqrt stays
    sqrt(), never native_sqrt(). */
 #define GRAIN_DIV(a, b) fp32_div((a), (b))
-static inline float grain_sqrt_cl(const float x)
-{
-  const float y = sqrt(x);
-#if defined(DT_OPENCL_FAST) && DT_OPENCL_FAST == 1
-  return y;
-#else
-  if(!(y > 0.0f) || isinf(y)) return y;
-  const float r = fma(-y, y, x);
-  return fma(r, 0.5f / y, y);
-#endif
-}
-#define GRAIN_SQRT(x) grain_sqrt_cl(x)
+#define GRAIN_SQRT(x) sqrt_refined(x)
 #else
 #include <math.h>
 #include <stdint.h>

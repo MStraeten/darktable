@@ -97,6 +97,10 @@ constant sampler_t samplerA = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_NONE    
   {
     return cbrt(x);
   }
+  static inline float sqrt_refined(const float x)
+  {
+    return sqrt(x);
+  }
   static inline float dt_fast_hypot(const float x, const float y)
   {
     return sqrt(x * x + y * y);
@@ -209,6 +213,18 @@ constant sampler_t samplerA = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_NONE    
 
     return (float4)(cbrt_refined(x.x), cbrt_refined(x.y),
                     cbrt_refined(x.z), cbrt_refined(x.w));
+  }
+
+  // a more precise sqrt() variant: OpenCL C allows 3 ULP for sqrt().
+  // It uses sqrt(x) as a seed and refines it with one FP32 Newton step on
+  // the fma residual. Avoids the refinement for y <= zero, NaN or infinite.
+  static inline float sqrt_refined(const float x)
+  {
+    const float y = sqrt(x);
+    if(!(y > 0.0f) || isinf(y))
+      return y;
+    const float residual = fma(-y, y, x);
+    return fma(residual, fp32_div(0.5f, y), y);
   }
 
   static inline float _radius_hypotf(const float x, const float y)
