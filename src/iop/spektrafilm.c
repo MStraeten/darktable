@@ -4349,9 +4349,7 @@ gboolean process_slang(dt_iop_module_t *self,
   const sf_sim_gpu_t *g = d->gpu;
 
   if(!sim) /* no data pack / profiles: crop passthrough */
-    return !dt_slang_gpu_run_2d_args("spektrafilm", "spektrafilm_passthrough", ow, oh,
-                                     SLIMG_DEV(dev_in), SLIMG_DEV(dev_out), SLARG(ow), SLARG(oh),
-                                     SLARG(ox), SLARG(oy));
+    return !dt_slang_gpu_image_copy(dev_in, ox, oy, dev_out, 0, 0, ow, oh);
   if(!g) return FALSE; /* no GPU tables -> CPU fallback */
 
   /* film_format_mm is the long-edge dimension, see modify_roi_in */
@@ -4490,7 +4488,8 @@ gboolean process_slang(dt_iop_module_t *self,
     if(d->p.scatter_amount > 0.0f)
     {
       const float sscl = fmaxf(d->p.scatter_scale, 1e-3f);
-      const float amp[3] = { 0.1633f, 0.6496f, 0.1870f }, rat[3] = { 0.5360f, 1.5236f, 2.7684f };
+      /* double, as sf_halation()'s tail_amp/tail_rat, see process_cl() */
+      static const double amp[3] = { 0.1633, 0.6496, 0.1870 }, rat[3] = { 0.5360, 1.5236, 2.7684 };
       float sigma[3];
       for(int c = 0; c < 3; c++)
         sigma[c] = fmaxf((float)(sc_core[c] * (double)sscl / (double)pixel_um), 1e-6f);
@@ -4499,9 +4498,10 @@ gboolean process_slang(dt_iop_module_t *self,
       for(int g3 = 0; g3 < 3; g3++)
       {
         for(int c = 0; c < 3; c++)
-          sigma[c] = fmaxf((float)((double)rat[g3]
+          sigma[c] = fmaxf((float)(rat[g3]
                                    * (sc_tail[c] * (double)sscl / (double)pixel_um)), 1e-6f);
-        err = _sf_scatter_blur_slang(plane, acc, plane2, gtmp4, w, h, sigma, amp[g3], g3 == 0);
+        err = _sf_scatter_blur_slang(plane, acc, plane2, gtmp4, w, h, sigma, (float)amp[g3],
+                                     g3 == 0);
         SF_SL_STEP("scatter tail accum");
       }
       const float ws_r = (float)sc_w[0], ws_g = (float)sc_w[1], ws_b = (float)sc_w[2];

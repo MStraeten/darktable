@@ -122,7 +122,7 @@ float grain_log2f(float x)
     m *= 0.5f;
     e += 1;
   }
-  const float s = (m - 1.0f) / (m + 1.0f);
+  const float s = fp32_div(m - 1.0f, m + 1.0f);
   const float s2 = s * s;
   float p = 0.222222224f;
   p = fma(p, s2, 0.285714298f);
@@ -130,6 +130,16 @@ float grain_log2f(float x)
   p = fma(p, s2, 0.666666687f);
   p = fma(p, s2, 2.0f);
   return fma(p * s, 1.4426950216293335f, float(e));
+}
+
+// the backend sqrt() is not correctly rounded (3 ULP in Vulkan), the host's
+// sqrtf() is: one Newton step on the exact fma residual, as grain_sqrt_cl()
+float grain_sqrt(float x)
+{
+  const float y = sqrt(x);
+  if(!(y > 0.0f) || isinf(y)) return y;
+  const float r = fma(-y, y, x);
+  return fma(r, 0.5f / y, y);
 }
 
 float grain_poisson(float lam, uint seed)
@@ -147,15 +157,15 @@ float grain_poisson(float lam, uint seed)
     } while(prod > limit && k < 64);
     return float(k - 1);
   }
-  return fma(sqrt(lam), grain_normal(seed), lam);
+  return fma(grain_sqrt(lam), grain_normal(seed), lam);
 }
 
 float grain_layer_particle(float density, float dmax, float npart, float unif, uint seed)
 {
-  const float p = grain_clampf(density / dmax, 1e-6f, 1.0f - 1e-6f);
-  const float od = dmax / max(npart, 1e-9f);
+  const float p = grain_clampf(fp32_div(density, dmax), 1e-6f, 1.0f - 1e-6f);
+  const float od = fp32_div(dmax, max(npart, 1e-9f));
   const float sat = fma(-(p * unif), 1.0f - 1e-6f, 1.0f);
-  return grain_poisson(npart * p / sat, seed * 0x9e3779b9u + 1u) * od * sat;
+  return grain_poisson(fp32_div(npart * p, sat), seed * 0x9e3779b9u + 1u) * od * sat;
 }
 
 // ---- helpers ---------------------------------------------------------------
@@ -229,7 +239,9 @@ float3 sf_cubic2d(StructuredBuffer<float> lut, int L, float x, float y)
       acc = float3(fma(w, lut[o], acc.x), fma(w, lut[o + 1], acc.y), fma(w, lut[o + 2], acc.z));
     }
   }
-  return (wsum != 0.0f) ? acc / wsum : acc;
+  return (wsum != 0.0f)
+    ? float3(fp32_div(acc.x, wsum), fp32_div(acc.y, wsum), fp32_div(acc.z, wsum))
+    : acc;
 }
 
 float sf_curve(StructuredBuffer<float> curves, float x, float le0, float inv_le_step, int c)
@@ -366,13 +378,13 @@ void spektrafilm_expose(uint3 gid : SV_DispatchThreadID,
 {
   const int x = gid.x, y = gid.y;
   if(x >= w || y >= h) return;
-  const float4 px = in.readpixel(x, y);
+  const float4 px = in.Areadpixel(x, y);
   const float3 xyz = sf_mat3(mats, SF_M_IN, px.xyz);
   const float b = xyz.x + xyz.y + xyz.z;
-  const float inv = 1.0f / max(b, 1e-10f);
+  const float inv = fp32_div(1.0f, max(b, 1e-10f));
   const float xx = xyz.x * inv, yy = xyz.y * inv;
   const float tcx = grain_clampf((1.0f - xx) * (1.0f - xx), 0.0f, 1.0f);
-  const float tcy = grain_clampf(yy / max(1.0f - xx, 1e-10f), 0.0f, 1.0f);
+  const float tcy = grain_clampf(fp32_div(yy, max(1.0f - xx, 1e-10f)), 0.0f, 1.0f);
   const float scale = float(tc_n - 1);
   float3 raw = sf_cubic2d(tc_lut, tc_n, tcx * scale, tcy * scale);
   const float bb = isfinite(b) ? b : 0.0f;
@@ -420,7 +432,7 @@ void spektrafilm_develop_corr(uint3 gid : SV_DispatchThreadID,
     if(donor_lm != 0)
     {
       const float K = mats[SF_M_LM_DONOR + c], Dref = mats[SF_M_LM_DONOR + 3 + c];
-      silver[c] = silver[c] * (K + Dref) / (K + silver[c]);
+      silver[c] = fp32_div(silver[c] * (K + Dref), K + silver[c]);
     }
   }
   float o[3];
@@ -451,7 +463,7 @@ void spektrafilm_develop(uint3 gid : SV_DispatchThreadID,
     for(int c = 0; c < 3; c++)
     {
       const float Kr = mats[SF_M_LM_RECV + c], cref = mats[SF_M_LM_RECV + 3 + c];
-      crv[c] = crv[c] * (Kr + cref) / (Kr + crv[c]);
+      crv[c] = fp32_div(crv[c] * (Kr + cref), Kr + crv[c]);
     }
   const float lgv[3] = { lg.x - crv[0], lg.y - crv[1], lg.z - crv[2] };
   float o[3];
@@ -472,7 +484,7 @@ float sf_grain_curve_inverse(StructuredBuffer<float> arr, int base, int n, int s
   }
   const float v0 = arr[base + lo * stride], v1 = arr[base + hi * stride];
   const float denom = v1 - v0;
-  float frac = (abs(denom) > 1e-9f) ? (target - v0) / denom : 0.0f;
+  float frac = (abs(denom) > 1e-9f) ? fp32_div(target - v0, denom) : 0.0f;
   frac = clamp(frac, 0.0f, 1.0f);
   return float(lo) + frac;
 }
@@ -504,7 +516,7 @@ void spektrafilm_grain_gen_raw_sl(uint3 gid : SV_DispatchThreadID,
   if(x >= w || y >= h) return;
   const int k = y * w + x;
   const float4 d4 = dens[k];
-  const float density = mono != 0 ? (d4.x + d4.y + d4.z) / 3.0f
+  const float density = mono != 0 ? fp32_div(d4.x + d4.y + d4.z, 3.0f)
                                   : (channel_idx == 0 ? d4.x : (channel_idx == 1 ? d4.y : d4.z));
   const int lstride = max_sub * 3;
   const int idx = sl_idx * 3 + channel_idx;
@@ -541,7 +553,7 @@ void spektrafilm_grain_finalize_channel(uint3 gid : SV_DispatchThreadID,
   if(x >= w || y >= h) return;
   const int k = y * w + x;
   const float4 d4 = dens[k];
-  const float density = mono != 0 ? (d4.x + d4.y + d4.z) / 3.0f
+  const float density = mono != 0 ? fp32_div(d4.x + d4.y + d4.z, 3.0f)
                                   : (channel_idx == 0 ? d4.x : (channel_idx == 1 ? d4.y : d4.z));
   const float g = acc[k] - dmin_ch;
   const float delta = (g - density) * amount;
@@ -741,7 +753,7 @@ void spektrafilm_crop_out(uint3 gid : SV_DispatchThreadID,
   const int x = gid.x, y = gid.y;
   if(x >= ow || y >= oh) return;
   const float4 v = rgb[(y + oy) * w + (x + ox)];
-  const float4 px = in.readpixel(x + ox, y + oy);
+  const float4 px = in.Areadpixel(x + ox, y + oy);
   out.write(int2(x, y), float4(v.xyz, px.w));
 }
 
@@ -771,17 +783,6 @@ void spektrafilm_glare_gen(uint3 gid : SV_DispatchThreadID,
   const uint seed = grain_pixel_seed(uint(x + roi_x), uint(y + roi_y), 0x5eedu, salt);
   const float g = mean * exp(fma(s, grain_normal(seed), bias));
   field[y * w + x] = float4(g, g, g, 0.0f);
-}
-
-[shader("compute")]
-[numthreads(16, 16, 1)]
-void spektrafilm_passthrough(uint3 gid : SV_DispatchThreadID,
-                             uniform ImageIn in, uniform ImageOut out,
-                             uniform int ow, uniform int oh, uniform int ox, uniform int oy)
-{
-  const int x = gid.x, y = gid.y;
-  if(x >= ow || y >= oh) return;
-  out.write(int2(x, y), in.readpixel(x + ox, y + oy));
 }
 
 // ---- spatial-effect kernels ----------------------------------------------------
@@ -1085,9 +1086,9 @@ void spektrafilm_halation_apply(uint3 gid : SV_DispatchThreadID,
   const int k = y * w + x;
   float4 r = raw[k];
   const float4 b = blur[k];
-  r.x = fma(a_r, b.x, r.x) / (1.f + a_r);
-  r.y = fma(a_g, b.y, r.y) / (1.f + a_g);
-  r.z = fma(a_b, b.z, r.z) / (1.f + a_b);
+  r.x = fp32_div(fma(a_r, b.x, r.x), 1.f + a_r);
+  r.y = fp32_div(fma(a_g, b.y, r.y), 1.f + a_g);
+  r.z = fp32_div(fma(a_b, b.z, r.z), 1.f + a_b);
   raw[k] = r;
 }
 
