@@ -78,7 +78,12 @@ public float4 lab_f(float4 x)
 {
   const float4 epsilon = 216.0f / 24389.0f;
   const float4 kappa = 24389.0f / 27.0f;
-  return select(x > epsilon, dt_cbrt_refined(x), (kappa * x + float4(16.0f)) / float4(116.0f));
+  // fp32_div() for the CPU's correctly rounded (kappa * x + 16) / 116, as in
+  // lab_f() of ../colorspace.h
+  const float4 t = kappa * x + float4(16.0f);
+  const float4 lin = float4(fp32_div(t.x, 116.0f), fp32_div(t.y, 116.0f),
+                            fp32_div(t.z, 116.0f), fp32_div(t.w, 116.0f));
+  return select(x > epsilon, dt_cbrt_refined(x), lin);
 }
 
 public float4 XYZ_to_Lab(float4 xyz)
