@@ -68,7 +68,7 @@ public float lerp_lookup_unbounded(float x, ImageIn lut, float unbounded_coeffs[
       const int2 p2 = int2(((t + 1) & 0xff), ((t + 1) >> 8) + n_lut * 256);
       const float l1 = lut.readA(p1).x;
       const float l2 = lut.readA(p2).x;
-      return l1 * (1.0f - f) + l2 * f;
+      return dt_mix(l1, l2, f);
     }
     else return unbounded_coeffs[1] * dtcl_pow(x*unbounded_coeffs[0], unbounded_coeffs[2]);
   }

@@ -68,7 +68,7 @@ float4 gamut_mapping(float4 input, float compression, int clip)
 
   // Ensure the correction does not bring our uyY vector the other side of D50
   // that would switch to the opposite color, so we clip at D50
-  const float2 tmp = correction * delta + uvY.xy;
+  const float2 tmp = fma(float2(correction), delta, uvY.xy);
   uvY.xy = select(uvY.xy > D50, max(tmp, D50), min(tmp, D50));
 
   // Convert back to xyY
@@ -127,8 +127,7 @@ float4 luma_chroma(float4 input, float4 saturation, float4 lightness, int versio
     // if the ratio was already invalid (negative), we accept the result to be invalid too
     // otherwise bright saturated blues end up solid black
     const float4 min_ratio = select(output < 0.0f, output, float4(0.0f));
-    const float4 output_inverse = 1.0f - output;
-    output = max(output_inverse * coeff_ratio + output, min_ratio);
+    output = max(dt_mix4(output, float4(1.0f), coeff_ratio), min_ratio);
 
     // The above interpolation between original pixel ratios and (1, 1, 1) might change the norm of the
     // ratios. Compensate for that.
