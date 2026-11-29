@@ -62,7 +62,7 @@ float lerp_lookup_unbounded0(ImageIn lut, float x, StructuredBuffer<float> a, in
       const int2 p2 = int2(((t + 1) & 0xff), ((t + 1) >> 8));
       const float l1 = lut.readA(p1).x;
       const float l2 = lut.readA(p2).x;
-      return l1 * (1.0f - f) + l2 * f;
+      return dt_mix(l1, l2, f);
     }
     else return a[3 * c + 1] * dtcl_pow(x * a[3 * c], a[3 * c + 2]);
   }

@@ -111,8 +111,8 @@ void colorbalancergb(uint3 gid : SV_DispatchThreadID,
   // after. The hue rotation is a matrix multiplication.
   const float cos_h = Ych.z;
   const float sin_h = Ych.w;
-  Ych.z = hue_rotation_matrix[0] * cos_h + hue_rotation_matrix[1] * sin_h;
-  Ych.w = hue_rotation_matrix[2] * cos_h + hue_rotation_matrix[3] * sin_h;
+  Ych.z = fma(hue_rotation_matrix[0], cos_h, hue_rotation_matrix[1] * sin_h);
+  Ych.w = fma(hue_rotation_matrix[2], cos_h, hue_rotation_matrix[3] * sin_h);
 
   // linear chroma: distance to achromatic at constant luminance in scene-referred
   const float chroma_boost = chroma_global + dot(opacities, chroma4);

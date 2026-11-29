@@ -152,7 +152,7 @@ float _agx_apply_slope_offset(const float x, const float slope, const float offs
 {
   const float m = fp32_div(slope, 1.0f + offset);
   const float b = offset * m;
-  return m * x + b;
+  return fma(m, x, b);
 }
 
 float4 _agx_look(float4 pixel, const dt_iop_agx_tone_mapping_params_t params, StructuredBuffer<float> rendering_to_xyz)
