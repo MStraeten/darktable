@@ -819,7 +819,9 @@ public float lookup_gamut(StructuredBuffer<float> gamut_lut, float x)
   const float y_prev = gamut_lut[xi];
 
   // y_prev on an integer LUT element, a linear interpolation otherwise
-  return y_prev + ((xi != xii) ? (x_test - x_prev) * (gamut_lut[xii] - y_prev) : 0.0f);
+  return (xi != xii)
+    ? dt_mix(y_prev, gamut_lut[xii], x_test - x_prev)
+    : y_prev;
 }
 
 public float4 RGB_2_HSL(float4 RGB)
