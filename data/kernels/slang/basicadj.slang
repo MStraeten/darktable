@@ -25,7 +25,7 @@ float get_lut_gamma(float x, float gamma, ImageIn lut)
   if(x > 1.0f) return dtcl_pow(x, gamma);
 
   const int xi = clamp(int(x * 65536.0f), 0, 0xffff);
-  return lut.read(int2((xi & 0xff), (xi >> 8))).x;
+  return lut.readA(int2((xi & 0xff), (xi >> 8))).x;
 }
 
 float get_lut_contrast(float x, float contrast, float middle_grey, float inv_middle_grey, ImageIn lut)
@@ -33,7 +33,7 @@ float get_lut_contrast(float x, float contrast, float middle_grey, float inv_mid
   if(x > 1.0f) return dtcl_pow(x * inv_middle_grey, contrast) * middle_grey;
 
   const int xi = clamp(int(x * 65536.0f), 0, 0xffff);
-  return lut.read(int2((xi & 0xff), (xi >> 8))).x;
+  return lut.readA(int2((xi & 0xff), (xi >> 8))).x;
 }
 
 float hlcurve(float level, float hlcomp, float hlrange)

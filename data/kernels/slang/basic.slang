@@ -2198,7 +2198,7 @@ float _lookup_unbounded_twosided(ImageIn lut, float x, StructuredBuffer<float> c
     if(x < ar && x >= al)
     {
       const int xi = clamp(int(x * 65536.0f), 0, 0xffff);
-      return lut.read(int2(xi & 0xff, xi >> 8)).x;
+      return lut.readA(int2(xi & 0xff, xi >> 8)).x;
     }
     else
     {
