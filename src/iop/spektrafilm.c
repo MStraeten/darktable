@@ -3567,14 +3567,13 @@ int process_cl(dt_iop_module_t *self,
       const float sscl = fmaxf(d->p.scatter_scale, 1e-3f);
       /* per-channel scatter radii (um on film) and tail mixture, identical to
          spektra_core.c's sf_halation() sc_core/sc_tail/tail_amp/tail_rat.
-         Each channel needs its OWN sigma (R/G/B differ), which
-         _sf_scatter_blur_cl() gives it in float4 passes. */
-      /* per-film scatter PSF: cl_sc_core/cl_sc_tail above, clamped in double
-         from the sim's own values -- not fminf() on sf_sim_gpu_t's float
-         mirrors, which rounds once more than the CPU does. */
-      /* double, as sf_halation()'s tail_amp/tail_rat: a float constant widened
-         to double is not the CPU's factor, and the sigma it yields can round
-         to a different float */
+         Each channel needs its own sigma, which _sf_scatter_blur_cl() gives
+         it in float4 passes. The per-film PSF is cl_sc_core/cl_sc_tail above,
+         clamped in double from the sim's own values rather than fminf() on
+         sf_sim_gpu_t's float mirrors, which rounds once more than the CPU.
+         amp/rat are double for the same reason: a float constant widened to
+         double is not the CPU's factor, and the sigma can round to a
+         different float. */
       static const double amp[3] = { 0.1633, 0.6496, 0.1870 }, rat[3] = { 0.5360, 1.5236, 2.7684 };
       float sigma[3];
       /* the tail first, into acc: tmpa is still free then and serves a tail
