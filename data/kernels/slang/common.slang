@@ -111,6 +111,16 @@ public vector<float, N> dt_cbrt_refined<let N : int>(vector<float, N> x)
   return r;
 }
 
+// see sqrt_refined() in ../common.h: one Newton step on the exact fma
+// residual, as the backend sqrt() is not correctly rounded (3 ULP in Vulkan)
+public float dt_sqrt_refined(float x)
+{
+  const float y = sqrt(x);
+  if(!(y > 0.0f) || isinf(y)) return y;
+  const float residual = fma(-y, y, x);
+  return fma(residual, fp32_div(0.5f, y), y);
+}
+
 public float dt_fast_hypot(float x, float y) { return dt_hypot(x, y); }
 
 // atan2() with C's results when y and x are both zero, which SPIR-V and Metal
