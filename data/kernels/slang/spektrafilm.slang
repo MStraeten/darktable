@@ -132,16 +132,6 @@ float grain_log2f(float x)
   return fma(p * s, 1.4426950216293335f, float(e));
 }
 
-// the backend sqrt() is not correctly rounded (3 ULP in Vulkan), the host's
-// sqrtf() is: one Newton step on the exact fma residual, as grain_sqrt_cl()
-float grain_sqrt(float x)
-{
-  const float y = sqrt(x);
-  if(!(y > 0.0f) || isinf(y)) return y;
-  const float r = fma(-y, y, x);
-  return fma(r, 0.5f / y, y);
-}
-
 float grain_poisson(float lam, uint seed)
 {
   if(lam <= 0.0f) return 0.0f;
@@ -157,7 +147,7 @@ float grain_poisson(float lam, uint seed)
     } while(prod > limit && k < 64);
     return float(k - 1);
   }
-  return fma(grain_sqrt(lam), grain_normal(seed), lam);
+  return fma(dt_sqrt_refined(lam), grain_normal(seed), lam);
 }
 
 float grain_layer_particle(float density, float dmax, float npart, float unif, uint seed)
