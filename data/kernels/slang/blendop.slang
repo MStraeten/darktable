@@ -1276,7 +1276,7 @@ void calc_Y0_mask(uint3 gid : SV_DispatchThreadID,
   const int idx = row * w + col;
 
   const float4 pt = wb * max(0.0f, in.Areadpixel(col, row));
-  mask[idx] = dtcl_sqrt(fp32_div(pt.x + pt.y + pt.z, 3.0f));
+  mask[idx] = dtcl_sqrt(DT_ONE_THIRD * (pt.x + pt.y + pt.z));
 }
 
 [shader("compute")]
