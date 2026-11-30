@@ -70,7 +70,7 @@ void colorreconstruction_splat(uint3 gid : SV_DispatchThreadID,
 
       float weight = 1.0f;
       if(precedence == COLORRECONSTRUCT_PRECEDENCE_CHROMA)
-        weight = sqrt(pixel.y * pixel.y + pixel.z * pixel.z);
+        weight = dt_fast_hypot(pixel.y, pixel.z);
       else if(precedence == COLORRECONSTRUCT_PRECEDENCE_HUE)
       {
         float m = dt_atan2(pixel.z, pixel.y) - params.x;
