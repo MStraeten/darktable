@@ -1925,7 +1925,7 @@ void md_vignette(uint3 gid : SV_DispatchThreadID,
 
   const float cx = (float(roix + x) - w2);
   const float cy = (float(roiy + y) - h2);
-  const float spline = _interpolate_linear_spline(knots_vig, vig, 0, knots, r * dt_radius_hypot(cx, cy));
+  const float spline = _interpolate_linear_spline(knots_vig, vig, 0, knots, r * dt_hypot_refined(cx, cy));
 
   float4 pixel = in.Areadpixel(x, y);
   const float mask = pixel.w;
@@ -1951,7 +1951,7 @@ void lens_man_vignette(uint3 gid : SV_DispatchThreadID,
 
   const float dx = (float(roix + x) - w2);
   const float dy = (float(roiy + y) - h2);
-  const float radius = dt_radius_hypot(dx, dy) * inv_maxr;
+  const float radius = dt_hypot_refined(dx, dy) * inv_maxr;
   const float val = max(0.0f, intensity * _calc_vignette_spline(radius, spline, splinesize));
 
   float4 pixel = in.Areadpixel(x, y);
@@ -1999,7 +1999,7 @@ void md_lens_correction(uint3 gid : SV_DispatchThreadID,
   const float iscale = fp32_div(1.0f, scale);
   const float cx = (float(roox + x) - w2) * iscale;
   const float cy = (float(rooy + y) - h2) * iscale;
-  const float radius = r * dt_radius_hypot(cx, cy);
+  const float radius = r * dt_hypot_refined(cx, cy);
   const float limw = float(iwidth) - 1.0f;
   const float limh = float(iheight) - 1.0f;
   float4 pixel;

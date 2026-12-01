@@ -425,7 +425,7 @@ void markesteijn_interpolate_twoxtwo(uint3 gid : SV_DispatchThreadID,
     m[1] = -2.0f;
     m[2] = -1.0f;
     m[3] = 2.0f;
-    m[4] = 1.0f / 3.0f;
+    m[4] = DT_ONE_THIRD;
   }
   else
   {
@@ -433,7 +433,7 @@ void markesteijn_interpolate_twoxtwo(uint3 gid : SV_DispatchThreadID,
     m[1] = -1.0f;
     m[2] = -1.0f;
     m[3] = 1.0f;
-    m[4] = 1.0f / 2.0f;
+    m[4] = 0.5f;
   }
 
   const float4 b0 = _rgb(rgb, x, y, width, height);
@@ -642,7 +642,7 @@ void markesteijn_accu_final(uint3 gid : SV_DispatchThreadID,
     pixel += (hs[d] >= hmax) ? add : float4(0.0f);
   }
 
-  pixel = (pixel.w > 0.0f) ? pixel / pixel.w : float4(0.0f);
+  pixel = (pixel.w > 0.0f) ? fp32_div_4(pixel, float4(pixel.w)) : float4(0.0f);
   pixel.w = 0.0f;
 
   out.write(int2(x, y), max(float4(0.0f), pixel));
