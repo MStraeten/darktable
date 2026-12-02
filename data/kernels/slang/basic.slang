@@ -1409,7 +1409,7 @@ static const float DT_LANCZOS_EPSILON = 1e-9f;
 // keep in sync with the copy in src/common/math.h
 float sinf_fast(float t)
 {
-  const float a = 4.0f / (M_PI_F * M_PI_F);
+  const float a = 0x1.9f02f4p-2f; // 4.0f / (M_PI_F * M_PI_F)
   const float p = 0.225f;
 
   t = a * t * (M_PI_F - abs(t));
@@ -1426,8 +1426,8 @@ float interpolation_func_lanczos(float width, float t)
   // the correct sign for sinf(pi.r)
   const float sign = asfloat(uint((a & 1) << 31) | 0x3f800000u);
 
-  return (DT_LANCZOS_EPSILON + width * sign * sinf_fast(M_PI_F * r) * sinf_fast(M_PI_F * t / width))
-         / (DT_LANCZOS_EPSILON + M_PI_F * M_PI_F * t * t);
+  return fp32_div(DT_LANCZOS_EPSILON + width * sign * sinf_fast(M_PI_F * r) * sinf_fast(fp32_div(M_PI_F * t, width)),
+                  DT_LANCZOS_EPSILON + M_PI_F * M_PI_F * t * t);
 }
 
 // the taps of the warp interpolators, see compute_upsampling_taps() in ../basic.cl.
@@ -1471,7 +1471,7 @@ float maketaps_bicubic(out float taps[MAX_KERNEL_REQ], const int num_taps, const
 
 float vector_sin(const float arg)
 {
-  const float a = 4.0f / (M_PI_F * M_PI_F);
+  const float a = 0x1.9f02f4p-2f; // 4.0f / (M_PI_F * M_PI_F)
   const float abs_arg = (arg < 0.0f) ? -arg : arg;
   const float scaled = a * arg * (M_PI_F - abs_arg);
   const float abs_scaled = (scaled < 0.0f) ? -scaled : scaled;
@@ -2239,15 +2239,15 @@ void tonecurve(uint3 gid : SV_DispatchThreadID,
 
   if(x >= width || y >= height) return;
 
-  float4 pixel = in.read(int2(x, y));
-  const float L_in = pixel.x / 100.0f;
+  float4 pixel = in.Areadpixel(x, y);
+  const float L_in = fp32_div(pixel.x, 100.0f);
   // use lut or extrapolation:
   const float L = _tonecurve_lookup_L(table_L, L_in, coeffs_L);
 
   if(autoscale_ab == 0)
   {
-    const float a_in = (pixel.y + 128.0f) / 256.0f;
-    const float b_in = (pixel.z + 128.0f) / 256.0f;
+    const float a_in = fp32_div(pixel.y + 128.0f, 256.0f);
+    const float b_in = fp32_div(pixel.z + 128.0f, 256.0f);
 
     if(unbound_ab == 0)
     {
@@ -2266,8 +2266,8 @@ void tonecurve(uint3 gid : SV_DispatchThreadID,
   {
     if(L_in > 0.01f)
     {
-      pixel.y *= L / pixel.x;
-      pixel.z *= L / pixel.x;
+      pixel.y *= fp32_div(L, pixel.x);
+      pixel.z *= fp32_div(L, pixel.x);
     }
     else
     {
@@ -2301,7 +2301,7 @@ void tonecurve(uint3 gid : SV_DispatchThreadID,
       if(lum > 0.f)
       {
         const float curve_lum = _tonecurve_lookup_L(table_L, lum, coeffs_L);
-        ratio = curve_lum / lum;
+        ratio = fp32_div(curve_lum, lum);
       }
       rgb.xyz *= ratio;
     }
@@ -2654,7 +2654,7 @@ void profilegamma(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  const float4 i = in.readpixel(x, y);
+  const float4 i = in.Areadpixel(x, y);
   float4 o;
   o.x = _lookup_unbounded_buf(table, i.x, ta);
   o.y = _lookup_unbounded_buf(table, i.y, ta);
