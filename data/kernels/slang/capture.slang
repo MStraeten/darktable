@@ -137,8 +137,7 @@ void modify_blend(uint3 gid : SV_DispatchThreadID,
   const int col = clamp(icol, 2, width - 3);
 
   const float threshold = 0.6f * fsquare(dthresh);
-  const float tscale = 200.0f;
-  const float offset = -2.5f + tscale * threshold / 2.0f;
+  const float offset = -2.5f + 100.0f * threshold;
 
   float sum = 0.0f;
   float sum_sq = 0.0f;
@@ -164,10 +163,10 @@ void modify_blend(uint3 gid : SV_DispatchThreadID,
   const float mean_delta = fp32_div(sum, 21.0f);
   const float mean = max(NORM_MIN, reference + mean_delta);
   const float variance = max(0.0f, fp32_div(sum_sq, 21.0f) - mean_delta * mean_delta);
-  const float modified_coef_variation = sqrt(fp32_div(variance, mean));
+  const float modified_coef_variation = dt_sqrt_refined(fp32_div(variance, mean));
 
   const float t = log(1.0f + modified_coef_variation);
-  const float weight = fp32_div(1.0f, 1.0f + exp(offset - tscale * t));
+  const float weight = fp32_div(1.0f, 1.0f + exp(offset - 200.0f * t));
   const int k = irow * width + icol;
   blend[k] = clipf(blend[k] * 1.01011f * (weight - 0.01f));
   luminance[k] = Yold[k];
