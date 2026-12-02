@@ -49,7 +49,7 @@ void rgbcurve(uint3 gid : SV_DispatchThreadID,
 
   if(x >= width || y >= height) return;
 
-  float4 pixel = in.read(int2(x, y));
+  float4 pixel = in.Areadpixel(x, y);
 
   const float a_r[3] = { coeffs_r[0], coeffs_r[1], coeffs_r[2] };
   const float a_g[3] = { coeffs_g[0], coeffs_g[1], coeffs_g[2] };
@@ -76,7 +76,7 @@ void rgbcurve(uint3 gid : SV_DispatchThreadID,
       if(lum > 0.f)
       {
         const float curve_lum = _lookup_curve(table_r, lum, a_r);
-        ratio = curve_lum / lum;
+        ratio = fp32_div(curve_lum, lum);
       }
       pixel.xyz *= ratio;
     }
