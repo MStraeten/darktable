@@ -122,7 +122,9 @@ public float dt_sqrt_refined(float x)
   return fma(residual, fp32_div(0.5f, y), y);
 }
 
-public float dt_fast_hypot(float x, float y) { return dt_hypot(x, y); }
+// as dt_fast_hypot() in ../common.h: no overflow guard, so callers must keep
+// the squares in range
+public float dt_fast_hypot(float x, float y) { return dt_sqrt_refined(x * x + y * y); }
 
 // atan2() with C's results when y and x are both zero, which SPIR-V and Metal
 // leave undefined: +-0 or +-pi by the signs of the zeros. Gray pixels have
@@ -184,7 +186,7 @@ public float scharr_gradient(StructuredBuffer<float> in, int k, int w)
                 + 162.0f / 255.0f * (in[k-1]   - in[k+1]);
   const float gy = 47.0f / 255.0f * (in[k-w-1] - in[k+w-1] + in[k-w+1] - in[k+w+1])
                 + 162.0f / 255.0f * (in[k-w]   - in[k+w]);
-  return dt_fast_hypot(gx, gy);
+  return dt_sqrt_refined(gx * gx + gy * gy);
 }
 
 // Newton-Raphson refined division, see fp32_div() in ../common.h. Operands,
@@ -210,6 +212,11 @@ public float fp32_div(float a, float b)
   return fma(r, y, q);
 }
 
+public float4 fp32_div_4(float4 a, float4 b)
+{
+  return float4(fp32_div(a.x, b.x), fp32_div(a.y, b.y), fp32_div(a.z, b.z), fp32_div(a.w, b.w));
+}
+
 // linear blend matching dt_mix() in ../common.h. lerp() maps to the backend
 // mix(), whose precision is implementation-defined; a = 0 and a = 1 return
 // x and y exactly
@@ -227,10 +234,10 @@ public float4 dt_mix4(float4 x, float4 y, float a)
   return fma(y - x, float4(a), x);
 }
 
-// compensated radius for the lens kernels, see _radius_hypotf() in
+// compensated radius for the lens kernels, see hypot_refined() in
 // ../common.h: dt_hypot() can be an ulp off, which moves where the lens
 // correction samples
-public float dt_radius_hypot(float x, float y)
+public float dt_hypot_refined(float x, float y)
 {
   // non-finite and extreme inputs take the plain hypot, as the CPU code does
   if(!isfinite(x) || !isfinite(y)) return dt_hypot(x, y);

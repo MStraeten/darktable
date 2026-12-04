@@ -70,9 +70,9 @@ ValueOrder _pixel_channel_order(float pix_in[3])
 
 float4 _desaturate_negative_values(float4 i)
 {
-  const float pixel_average = max((i.x + i.y + i.z) / 3.0f, 0.0f);
+  const float pixel_average = max(DT_ONE_THIRD * (i.x + i.y + i.z), 0.0f);
   const float min_value = min(min(i.x, i.y), i.z);
-  const float saturation_factor = min_value < 0.0f ? -pixel_average / (min_value - pixel_average) : 1.0f;
+  const float saturation_factor = min_value < 0.0f ? fp32_div(-pixel_average, min_value - pixel_average) : 1.0f;
 
   return pixel_average + saturation_factor * (i - pixel_average);
 }
@@ -85,7 +85,7 @@ float _generalized_loglogistic_sigmoid_scalar(float value, float magnitude, floa
   // magnitude * powf(1.0 + paper_exp * powf(film_fog + value, -film_power), -paper_power);
   // Rewritten on a stable around zero form:
   const float film_response = pow(film_fog + clamped_value, film_power);
-  const float paper_response = magnitude * pow(film_response / (paper_exp + film_response), paper_power);
+  const float paper_response = magnitude * pow(fp32_div(film_response, paper_exp + film_response), paper_power);
 
   // Safety check for very large floats that cause numerical errors
   return isnan(paper_response) ? magnitude : paper_response;
@@ -100,7 +100,7 @@ float4 _generalized_loglogistic_sigmoid_vector(float4 i, float magnitude, float 
   // film_response
   io = pow(film_fog + io, float4(film_power));
   // paper_response
-  io = magnitude * pow(io / (paper_exp + io), float4(paper_power));
+  io = magnitude * pow(fp32_div_4(io, float4(paper_exp) + io), float4(paper_power));
 
   // Safety check for very large floats that cause numerical errors
   return select(isnan(io), float4(magnitude), io);
@@ -113,7 +113,7 @@ void _preserve_hue_and_energy(inout float pix_io[3], float per_channel[3], Value
 {
   // Naive Hue correction of the middle channel
   const float chroma = pix_io[order.max] - pix_io[order.min];
-  const float midscale = chroma != 0.f ? (pix_io[order.mid] - pix_io[order.min]) / chroma : 0.f;
+  const float midscale = chroma != 0.f ? fp32_div(pix_io[order.mid] - pix_io[order.min], chroma) : 0.f;
   const float full_hue_correction =
     per_channel[order.min] + (per_channel[order.max] - per_channel[order.min]) * midscale;
   const float naive_hue_mid =
@@ -122,16 +122,16 @@ void _preserve_hue_and_energy(inout float pix_io[3], float per_channel[3], Value
   const float per_channel_energy = per_channel[0] + per_channel[1] + per_channel[2];
   const float naive_hue_energy = per_channel[order.min] + naive_hue_mid + per_channel[order.max];
   const float pix_in_min_plus_mid = pix_io[order.min] + pix_io[order.mid];
-  const float blend_factor = pix_in_min_plus_mid != 0.f ? 2.0f * pix_io[order.min] / pix_in_min_plus_mid : 0.f;
+  const float blend_factor = pix_in_min_plus_mid != 0.f ? fp32_div(2.0f * pix_io[order.min], pix_in_min_plus_mid) : 0.f;
   const float energy_target = blend_factor * per_channel_energy + (1.0f - blend_factor) * naive_hue_energy;
 
   // Preserve hue constrained to maintain the same energy as the per channel result
   if(naive_hue_mid <= per_channel[order.mid])
   {
     const float corrected_mid =
-      ((1.0f - hue_preservation) * per_channel[order.mid] + hue_preservation *
-      (midscale * per_channel[order.max] + (1.0f - midscale) * (energy_target - per_channel[order.max]))) /
-      (1.0f + hue_preservation * (1.0f - midscale));
+      fp32_div((1.0f - hue_preservation) * per_channel[order.mid] + hue_preservation *
+      (midscale * per_channel[order.max] + (1.0f - midscale) * (energy_target - per_channel[order.max])),
+      1.0f + hue_preservation * (1.0f - midscale));
     pix_io[order.min] = energy_target - per_channel[order.max] - corrected_mid;
     pix_io[order.mid] = corrected_mid;
     pix_io[order.max] = per_channel[order.max];
@@ -139,9 +139,9 @@ void _preserve_hue_and_energy(inout float pix_io[3], float per_channel[3], Value
   else
   {
     const float corrected_mid =
-      ((1.0f - hue_preservation) * per_channel[order.mid] +
+      fp32_div((1.0f - hue_preservation) * per_channel[order.mid] +
       hue_preservation * (per_channel[order.min] * (1.0f - midscale) +
-      midscale * (energy_target - per_channel[order.min]))) / (1.0f + hue_preservation * midscale);
+      midscale * (energy_target - per_channel[order.min])), 1.0f + hue_preservation * midscale);
     pix_io[order.min] = per_channel[order.min];
     pix_io[order.mid] = corrected_mid;
     pix_io[order.max] = energy_target - per_channel[order.min] - corrected_mid;
@@ -222,7 +222,7 @@ void sigmoid_loglogistic_rgb_ratio(uint3 gid : SV_DispatchThreadID,
   i = _desaturate_negative_values(i);
 
   // Preserve color ratios by applying the tone curve on a luma estimate and then scale the RGB tripplet uniformly
-  const float luma = (i.x + i.y + i.z) / 3.0f;
+  const float luma = DT_ONE_THIRD * (i.x + i.y + i.z);
   const float mapped_luma =
     _generalized_loglogistic_sigmoid_scalar(luma, white_target, paper_exp, film_fog, contrast_power, skew_power);
 
@@ -244,24 +244,23 @@ void sigmoid_loglogistic_rgb_ratio(uint3 gid : SV_DispatchThreadID,
 
   const float epsilon = 1e-6f;
   // "Distance" to max channel = white_target
-  const float display_border_vs_chroma_white = (white_target - mapped_luma) / (pixel_max - mapped_luma + epsilon);
+  const float display_border_vs_chroma_white = fp32_div(white_target - mapped_luma, pixel_max - mapped_luma + epsilon);
   // "Distance" to min_channel = black_target
-  const float display_border_vs_chroma_black = (black_target - mapped_luma) / (pixel_min - mapped_luma - epsilon);
+  const float display_border_vs_chroma_black = fp32_div(black_target - mapped_luma, pixel_min - mapped_luma - epsilon);
 
   const float display_border_vs_chroma = min(display_border_vs_chroma_white, display_border_vs_chroma_black);
   // "Distance" to min channel = 0.0
-  const float chroma_vs_mapping_border = (mapped_luma - pixel_min) / (mapped_luma + epsilon);
+  const float chroma_vs_mapping_border = fp32_div(mapped_luma - pixel_min, mapped_luma + epsilon);
 
   // Hyperbolic gamut compression
   // Small chroma values, i.e. colors close to the acromatic axis are preserved while large chroma values are compressed.
 
-  const float pixel_chroma_adjustment = 1.0f / (chroma_vs_mapping_border * display_border_vs_chroma + epsilon);
+  const float pixel_chroma_adjustment = fp32_div(1.0f, chroma_vs_mapping_border * display_border_vs_chroma + epsilon);
   const float hyperbolic_chroma =
-    2.0f * chroma_vs_mapping_border /
-    (1.0f - chroma_vs_mapping_border * chroma_vs_mapping_border + epsilon) * pixel_chroma_adjustment;
+    fp32_div(2.0f * chroma_vs_mapping_border, 1.0f - chroma_vs_mapping_border * chroma_vs_mapping_border + epsilon) * pixel_chroma_adjustment;
 
-  const float hyperbolic_z = sqrt(hyperbolic_chroma * hyperbolic_chroma + 1.0f);
-  const float chroma_factor = hyperbolic_chroma / (1.0f + hyperbolic_z) * display_border_vs_chroma;
+  const float hyperbolic_z = dt_sqrt_refined(hyperbolic_chroma * hyperbolic_chroma + 1.0f);
+  const float chroma_factor = fp32_div(hyperbolic_chroma, 1.0f + hyperbolic_z) * display_border_vs_chroma;
 
   i = mapped_luma + chroma_factor * (i - mapped_luma);
 

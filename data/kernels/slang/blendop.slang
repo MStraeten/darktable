@@ -1276,7 +1276,7 @@ void calc_Y0_mask(uint3 gid : SV_DispatchThreadID,
   const int idx = row * w + col;
 
   const float4 pt = wb * max(0.0f, in.Areadpixel(col, row));
-  mask[idx] = dtcl_sqrt(fp32_div(pt.x + pt.y + pt.z, 3.0f));
+  mask[idx] = dt_sqrt_refined(DT_ONE_THIRD * (pt.x + pt.y + pt.z));
 }
 
 [shader("compute")]
@@ -1294,14 +1294,14 @@ void calc_scharr_mask(uint3 gid : SV_DispatchThreadID,
   const int inrow = clamp(row, 1, height - 2);
   const int idx = inrow * w + incol;
   const float gradient_magnitude = scharr_gradient(in, idx, w);
-  out[oidx] = clipf(gradient_magnitude / 16.0f);
+  out[oidx] = clipf(0.0625f * gradient_magnitude);
 }
 
 // threshold is 16 / the inflexion point, as the host passes it
 float _calc_blend_factor(float val, float threshold)
 {
   // sigmoid with its inflexion point at (16 / threshold, 0.5)
-  return 1.0f / (1.0f + dt_fast_expf(16.0f - threshold * val));
+  return fp32_div(1.0f, 1.0f + dt_fast_expf(16.0f - threshold * val));
 }
 
 [shader("compute")]
