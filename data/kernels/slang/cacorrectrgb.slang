@@ -161,7 +161,7 @@ void cacorrectrgb_refine(uint3 gid : SV_DispatchThreadID,
     const float dist_to_good = near_low ? dist_to_ll : dist_to_hh;
     const float dist_to_bad = near_low ? dist_to_hl : dist_to_lh;
 
-    w *= 1.0f * (0.2f + 1.0f / max(dist_to_good, 0.1f)) / (0.2f + 1.0f / max(dist_to_bad, 0.1f));
+    w *= 1.0f * (0.2f + dt_recip(max(dist_to_good, 0.1f))) / (0.2f + dt_recip(max(dist_to_bad, 0.1f)));
   }
 
   float logdiffs[2];

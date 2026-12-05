@@ -162,9 +162,9 @@ float4 HSL_2_RGB(float4 HSL)
     const float var_2 = L < 0.5f ? L * (1.0f + S) : (L + S) - (S * L);
     const float var_1 = 2.0f * L - var_2;
 
-    R = Hue_2_RGB(var_1, var_2, H + (1.0f / 3.0f));
+    R = Hue_2_RGB(var_1, var_2, H + DT_ONE_THIRD);
     G = Hue_2_RGB(var_1, var_2, H);
-    B = Hue_2_RGB(var_1, var_2, H - (1.0f / 3.0f));
+    B = Hue_2_RGB(var_1, var_2, H - DT_ONE_THIRD);
   }
 
   // returns RGB scaled to [0; 1] for each channel
@@ -1301,7 +1301,7 @@ void calc_scharr_mask(uint3 gid : SV_DispatchThreadID,
 float _calc_blend_factor(float val, float threshold)
 {
   // sigmoid with its inflexion point at (16 / threshold, 0.5)
-  return fp32_div(1.0f, 1.0f + dt_fast_expf(16.0f - threshold * val));
+  return dt_recip(1.0f + dt_fast_expf(16.0f - threshold * val));
 }
 
 [shader("compute")]

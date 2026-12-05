@@ -340,7 +340,7 @@ void markesteijn_recalculate_green(uint3 gid : SV_DispatchThreadID,
       default: c0 = rgb_3[glidx]; cp = rgb_3[ip]; cm = rgb_3[im]; break;
     }
     const float val = cm.y + 2.0f * cp.y - cm[f] - 2.0f * cp[f] + 3.0f * c0[f];
-    const float g = clamp(fp32_div(val, 3.0f), mm.x, mm.y);
+    const float g = clamp(DT_ONE_THIRD * val, mm.x, mm.y);
     switch(id)
     {
       case 0: rgb_0[glidx].y = g; break;

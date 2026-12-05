@@ -634,7 +634,8 @@ public float4 dt_D65_XYZ_to_xyY(float4 sXYZ)
   const float sum = XYZ.x + XYZ.y + XYZ.z;
   if(sum > 0.0f)
   {
-    xyY.xy = XYZ.xy / sum;
+    xyY.x = fp32_div(XYZ.x, sum);
+    xyY.y = fp32_div(XYZ.y, sum);
   }
   else
   {
@@ -689,12 +690,12 @@ static const float DT_FLT_MIN = 1.175494350822287507969e-38f;
 public float Y_to_dt_UCS_L_star(float Y)
 {
   const float Y_hat = dtcl_pow(Y, 0.631651345306265f);
-  return DT_UCS_L_STAR_RANGE * Y_hat / (Y_hat + 1.12426773749357f);
+  return fp32_div(DT_UCS_L_STAR_RANGE * Y_hat, Y_hat + 1.12426773749357f);
 }
 
 public float dt_UCS_L_star_to_Y(float L_star)
 {
-  return dtcl_pow((1.12426773749357f * L_star / (DT_UCS_L_STAR_RANGE - L_star)), 1.5831518565279648f);
+  return dtcl_pow(fp32_div(1.12426773749357f * L_star, DT_UCS_L_STAR_RANGE - L_star), 1.5831518565279648f);
 }
 
 public float2 xyY_to_dt_UCS_UV(float4 xyY)
@@ -725,7 +726,7 @@ public float4 xyY_to_dt_UCS_JCH(float4 xyY, float L_white)
   const float M2 = UV_star_prime.x * UV_star_prime.x + UV_star_prime.y * UV_star_prime.y; // square of colorfulness M
 
   return float4(L_star / L_white,
-                15.932993652962535f * dtcl_pow(L_star, 0.6523997524738018f) * dtcl_pow(M2, 0.6007557017508491f) / L_white,
+                fp32_div((15.932993652962535f * dtcl_pow(L_star, 0.6523997524738018f)) * dtcl_pow(M2, 0.6007557017508491f), L_white),
                 dt_atan2(UV_star_prime.y, UV_star_prime.x),
                 0.0f);
 }
@@ -736,7 +737,7 @@ public float4 dt_UCS_JCH_to_xyY(float4 JCH, float L_white)
   // from dividing by values close to zero, see ../colorspace.h
   const float L_star = clamp(JCH.x * L_white, 0.f, DT_UCS_L_STAR_UPPER_LIMIT);
   const float M = L_star != 0.f
-    ? dtcl_pow(JCH.y * L_white / (15.932993652962535f * dtcl_pow(L_star, 0.6523997524738018f)), 0.8322850678616855f)
+    ? dtcl_pow(fp32_div(JCH.y * L_white, 15.932993652962535f * dtcl_pow(L_star, 0.6523997524738018f)), 0.8322850678616855f)
     : 0.f;
 
   const float U_star_prime = M * dtcl_cos(JCH.z);
@@ -806,7 +807,7 @@ public float soft_clip(float x, float soft_threshold, float hard_threshold)
   // use an exponential soft clipping above soft_threshold, hard threshold
   // must be > soft threshold
   const float norm = hard_threshold - soft_threshold;
-  return (x > soft_threshold) ? soft_threshold + (1.f - dtcl_exp(-(x - soft_threshold) / norm)) * norm : x;
+  return (x > soft_threshold) ? soft_threshold + (1.f - dtcl_exp(-fp32_div(x - soft_threshold, norm))) * norm : x;
 }
 
 public float lookup_gamut(StructuredBuffer<float> gamut_lut, float x)
@@ -890,9 +891,9 @@ public float4 HSL_2_RGB(float4 HSL)
     const float var_2 = L < 0.5f ? L * (1.0f + S) : (L + S) - (S * L);
     const float var_1 = 2.0f * L - var_2;
 
-    R = Hue_2_RGB(var_1, var_2, H + (1.0f / 3.0f));
+    R = Hue_2_RGB(var_1, var_2, H + DT_ONE_THIRD);
     G = Hue_2_RGB(var_1, var_2, H);
-    B = Hue_2_RGB(var_1, var_2, H - (1.0f / 3.0f));
+    B = Hue_2_RGB(var_1, var_2, H - DT_ONE_THIRD);
   }
 
   // returns RGB scaled to [0; 1] for each channel

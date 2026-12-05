@@ -165,7 +165,7 @@ void grain(uint3 gid : SV_DispatchThreadID,
   const float4 pixel = in.readpixel(x, y);
 
   const float a[3] = { 0.2340f, 0.7850f, 1.2150f };
-  const float wsample = samples > 1 ? 1.0f / samples : 1.0f;
+  const float wsample = samples > 1 ? dt_recip(float(samples)) : 1.0f;
 
   float noise = 0.0f;
   for(int l = 0; l < samples; l++)

@@ -217,6 +217,33 @@ public float4 fp32_div_4(float4 a, float4 b)
   return float4(fp32_div(a.x, b.x), fp32_div(a.y, b.y), fp32_div(a.z, b.z), fp32_div(a.w, b.w));
 }
 
+// Newton-Raphson refined reciprocal, see dtcl_recip() in ../common.h. It
+// returns the same value as fp32_div(1.0f, b) without the multiply by a
+public float dt_recip(float b)
+{
+  const float lo = 0x1p-64f;
+  const float hi = 0x1p64f;
+  if(!(abs(b) >= lo && abs(b) <= hi))
+    return 1.0f / b;
+
+  float y = rcp(b);
+  const float e = fma(-b, y, 1.0f);
+  y = fma(y, e, y);
+
+  if(!(abs(e) <= 0x1p-10f && abs(y) >= lo && abs(y) <= hi))
+    return 1.0f / b;
+
+  const float r = fma(-b, y, 1.0f);
+  return fma(r, y, y);
+}
+
+// per channel, so a channel that fails the range checks takes the plain
+// division on its own
+public float4 dt_recip_4(float4 b)
+{
+  return float4(dt_recip(b.x), dt_recip(b.y), dt_recip(b.z), dt_recip(b.w));
+}
+
 // linear blend matching dt_mix() in ../common.h. lerp() maps to the backend
 // mix(), whose precision is implementation-defined; a = 0 and a = 1 return
 // x and y exactly

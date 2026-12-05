@@ -316,7 +316,7 @@ float sf_knee(float d, float threshold, float limit, float power)
   if(d <= threshold) return d;
   const float scale = limit - threshold;
   const float x = (d - threshold) / scale;
-  const float y = x / pow(1.0f + pow(x, power), 1.0f / power);
+  const float y = x / pow(1.0f + pow(x, power), dt_recip(power));
   return fma(scale, y, threshold);
 }
 
@@ -338,7 +338,7 @@ float sf_cmax_lookup(StructuredBuffer<float> table, int nl, int nh, float L, flo
 {
   const float L_lo_v = 0.02f, L_hi_v = 1.0f;
   L = grain_clampf(L, L_lo_v, L_hi_v);
-  const float h_step = 2.0f * M_PI_F / float(nh);
+  const float h_step = DT_2PI_F / float(nh);
   const float h_idx = (h + M_PI_F) / h_step;
   const float h_floor = floor(h_idx);
   int h_lo = int(h_floor) % nh;
@@ -371,7 +371,7 @@ void spektrafilm_expose(uint3 gid : SV_DispatchThreadID,
   const float4 px = in.Areadpixel(x, y);
   const float3 xyz = sf_mat3(mats, SF_M_IN, px.xyz);
   const float b = xyz.x + xyz.y + xyz.z;
-  const float inv = fp32_div(1.0f, max(b, 1e-10f));
+  const float inv = dt_recip(max(b, 1e-10f));
   const float xx = xyz.x * inv, yy = xyz.y * inv;
   const float tcx = grain_clampf((1.0f - xx) * (1.0f - xx), 0.0f, 1.0f);
   const float tcy = grain_clampf(fp32_div(yy, max(1.0f - xx, 1e-10f)), 0.0f, 1.0f);
