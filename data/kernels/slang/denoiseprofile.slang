@@ -255,7 +255,7 @@ void denoiseprofile_finish_v2(uint3 gid : SV_DispatchThreadID,
   const float4 delta = px * px + float4(bias);
   const float4 denominator = 4.0f / (sqrt(a) * (2.0f - p));
   const float4 z1 = (px + dtcl_sqrt(max(float4(0.0f), delta))) / denominator;
-  px = max(dtcl_pow(z1, 1.0f / (1.0f - p / 2.0f)) - b, 0.f);
+  px = max(dtcl_pow(z1, dt_recip_4(1.0f - p / 2.0f)) - b, 0.f);
   px = px * wb;
   px.w = alpha;
   out.write(int2(x, y), px);
@@ -300,7 +300,7 @@ void denoiseprofile_backtransform_v2(uint3 gid : SV_DispatchThreadID,
   const float4 delta = px * px + float4(bias);
   const float4 denominator = 4.0f / (sqrt(a) * (2.0f - p));
   const float4 z1 = (px + sqrt(max(float4(0.0f), delta))) / denominator;
-  px = max(dtcl_pow(z1, 1.0f / (1.0f - p / 2.0f)) - b, 0.f);
+  px = max(dtcl_pow(z1, dt_recip_4(1.0f - p / 2.0f)) - b, 0.f);
   px = px * wb;
   px.w = alpha;
   out.write(int2(x, y), px);
@@ -336,7 +336,7 @@ void denoiseprofile_backtransform_Y0U0V0(uint3 gid : SV_DispatchThreadID,
   const float4 delta = px * px + float4(bias) * wb;
   const float4 denominator = 4.0f / (sqrt(a) * (2.0f - p));
   const float4 z1 = (px + sqrt(max(float4(0.0f), delta))) / denominator;
-  px = max(dtcl_pow(z1, 1.0f / (1.0f - p / 2.0f)) - b, 0.f);
+  px = max(dtcl_pow(z1, dt_recip_4(1.0f - p / 2.0f)) - b, 0.f);
   px.w = alpha;
   out.write(int2(x, y), px);
 }

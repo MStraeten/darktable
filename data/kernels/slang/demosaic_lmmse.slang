@@ -186,7 +186,7 @@ void _estimate(Buf diff, Buf lp, int i, int d, out float x, out float var)
     p[k] = lp[i + (k - 4) * d];
     mu += p[k];
   }
-  mu = fp32_div(mu, 9.0f);
+  mu = mu * 0x1.c71c72p-4f; // / 9.0f
   float vx = 1e-7f;
   for(int k = 0; k < 9; k++) vx += fsquare(p[k] - mu);
   float vn = 1e-7f;
@@ -369,10 +369,10 @@ void lmmse_fill(uint3 gid : SV_DispatchThreadID,
 float _refine(Buf p, Buf a, Buf b, Buf green, int i, int w1)
 {
   const int w2 = 2 * w1;
-  const float dL = fp32_div(1.0f, 1.0f + abs(a[i - 2] - a[i]) + abs(b[i + 1] - b[i - 1]));
-  const float dR = fp32_div(1.0f, 1.0f + abs(a[i + 2] - a[i]) + abs(b[i + 1] - b[i - 1]));
-  const float dU = fp32_div(1.0f, 1.0f + abs(a[i - w2] - a[i]) + abs(b[i + w1] - b[i - w1]));
-  const float dD = fp32_div(1.0f, 1.0f + abs(a[i + w2] - a[i]) + abs(b[i + w1] - b[i - w1]));
+  const float dL = dt_recip(1.0f + abs(a[i - 2] - a[i]) + abs(b[i + 1] - b[i - 1]));
+  const float dR = dt_recip(1.0f + abs(a[i + 2] - a[i]) + abs(b[i + 1] - b[i - 1]));
+  const float dU = dt_recip(1.0f + abs(a[i - w2] - a[i]) + abs(b[i + w1] - b[i - w1]));
+  const float dD = dt_recip(1.0f + abs(a[i + w2] - a[i]) + abs(b[i + w1] - b[i - w1]));
   return fp32_div((green[i - 1] - p[i - 1]) * dL + (green[i + 1] - p[i + 1]) * dR
                   + (green[i - w1] - p[i - w1]) * dU + (green[i + w1] - p[i + w1]) * dD,
                   dL + dR + dU + dD);

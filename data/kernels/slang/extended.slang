@@ -245,7 +245,7 @@ void colorbalancergb(uint3 gid : SV_DispatchThreadID,
     float4 JCH = xyY_to_dt_UCS_JCH(xyY, L_white);
     float4 HCB = dt_UCS_JCH_to_HCB(JCH);
 
-    const float radius = dt_hypot(HCB.y, HCB.z);
+    const float radius = dt_hypot_refined(HCB.y, HCB.z);
     const float sin_T = (radius > 0.f) ? HCB.y / radius : 0.f;
     const float cos_T = (radius > 0.f) ? HCB.z / radius : 0.f;
     const float M_rot_inv[2][2] = { { cos_T, sin_T }, { -sin_T, cos_T } };
@@ -256,7 +256,7 @@ void colorbalancergb(uint3 gid : SV_DispatchThreadID,
     float a = max(1.f + saturation_global + dot(opacities, saturation4), 0.f);
     const float b = max(1.f + brilliance_global + dot(opacities, brilliance4), 0.f);
 
-    const float max_a = dt_hypot(P, W) / P;
+    const float max_a = dt_hypot_refined(P, W) / P;
     a = soft_clip(a, 0.5f * max_a, max_a);
 
     const float P_prime = (a - 1.f) * P;
@@ -269,8 +269,8 @@ void colorbalancergb(uint3 gid : SV_DispatchThreadID,
 
     // gamut mapping
     const float max_colorfulness = lookup_gamut(gamut_lut, JCH.z); // WARNING: this is M²
-    const float max_chroma = 15.932993652962535f * dtcl_pow(JCH.x * L_white, 0.6523997524738018f)
-                             * dtcl_pow(max_colorfulness, 0.6007557017508491f) / L_white;
+    const float max_chroma = fp32_div((15.932993652962535f * dtcl_pow(JCH.x * L_white, 0.6523997524738018f))
+                                      * dtcl_pow(max_colorfulness, 0.6007557017508491f), L_white);
     const float4 JCH_gamut_boundary = float4(JCH.x, max_chroma, JCH.z, 0.f);
     const float4 HSB_gamut_boundary = dt_UCS_JCH_to_HSB(JCH_gamut_boundary);
 
@@ -549,7 +549,7 @@ void relight(uint3 gid : SV_DispatchThreadID,
   float gauss = GAUSS(center, wings, value);
   if(isnan(gauss) || isinf(gauss)) gauss = 0.0f;
 
-  float relight = 1.0f / exp2(-ev * clipf(gauss));
+  float relight = dt_recip(exp2(-ev * clipf(gauss)));
   if(isnan(relight) || isinf(relight)) relight = 1.0f;
 
   pixel.x = 100.0f * clipf(lightness * relight);
