@@ -51,7 +51,7 @@ public float dt_rgb_norm(float4 in, int norm, int work_profile, ProfileInfo prof
   }
   else if(norm == DT_RGB_NORM_NORM)
   {
-    return dtcl_pow(in.x * in.x + in.y * in.y + in.z * in.z, 0.5f);
+    return sqrt(in.x * in.x + in.y * in.y + in.z * in.z);
   }
   else if(norm == DT_RGB_NORM_POWER)
   {

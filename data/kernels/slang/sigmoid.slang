@@ -255,7 +255,7 @@ void sigmoid_loglogistic_rgb_ratio(uint3 gid : SV_DispatchThreadID,
   // Hyperbolic gamut compression
   // Small chroma values, i.e. colors close to the acromatic axis are preserved while large chroma values are compressed.
 
-  const float pixel_chroma_adjustment = fp32_div(1.0f, chroma_vs_mapping_border * display_border_vs_chroma + epsilon);
+  const float pixel_chroma_adjustment = dt_recip(chroma_vs_mapping_border * display_border_vs_chroma + epsilon);
   const float hyperbolic_chroma =
     fp32_div(2.0f * chroma_vs_mapping_border, 1.0f - chroma_vs_mapping_border * chroma_vs_mapping_border + epsilon) * pixel_chroma_adjustment;
 

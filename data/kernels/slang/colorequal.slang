@@ -46,8 +46,8 @@ float4 dt_UCS_LUV_to_JCH(float L_star, float L_white, float2 UV_star_prime)
 {
   const float M2 = UV_star_prime.x * UV_star_prime.x + UV_star_prime.y * UV_star_prime.y; // square of colorfulness M
   return float4(L_star / L_white,
-                15.932993652962535f * dtcl_pow(L_star, 0.6523997524738018f) * dtcl_pow(M2, 0.6007557017508491f)
-                  / L_white,
+                fp32_div((15.932993652962535f * dtcl_pow(L_star, 0.6523997524738018f))
+                         * dtcl_pow(M2, 0.6007557017508491f), L_white),
                 dt_atan2(UV_star_prime.y, UV_star_prime.x),
                 0.0f);
 }
@@ -64,8 +64,8 @@ float gamut_map_HSB(float4 HSB, StructuredBuffer<float> gamut_LUT, float L_white
 {
   const float4 JCH = dt_UCS_HSB_to_JCH(HSB);
   const float max_colorfulness = lookup_gamut(gamut_LUT, JCH.z);
-  const float max_chroma = 15.932993652962535f * dtcl_pow(JCH.x * L_white, 0.6523997524738018f)
-                           * dtcl_pow(max_colorfulness, 0.6007557017508491f) / L_white;
+  const float max_chroma = fp32_div((15.932993652962535f * dtcl_pow(JCH.x * L_white, 0.6523997524738018f))
+                                    * dtcl_pow(max_colorfulness, 0.6007557017508491f), L_white);
   const float4 JCH_gamut_boundary = float4(JCH.x, max_chroma, JCH.z, 0.0f);
   const float4 HSB_gamut_boundary = dt_UCS_JCH_to_HSB(JCH_gamut_boundary);
 

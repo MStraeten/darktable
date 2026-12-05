@@ -1412,9 +1412,8 @@ float sinf_fast(float t)
   const float a = 0x1.9f02f4p-2f; // 4.0f / (M_PI_F * M_PI_F)
   const float p = 0.225f;
 
-  t = a * t * (M_PI_F - abs(t));
-
-  return p * (t * abs(t) - t) + t;
+  const float s = (a * t) * (M_PI_F - abs(t));
+  return s * (p * (abs(s) - 1.0f) + 1.0f);
 }
 
 float interpolation_func_lanczos(float width, float t)
@@ -1545,7 +1544,7 @@ float interpolation_compute_single(ImageIn in, const int itor_mode, const int it
         h += kernelh[j] * in.Areadpixel(clip_mirror(ix + j, width - 1), clip_mirror(iy + i, height - 1))[channel];
       s += kernelv[i] * h;
     }
-    s = s * fp32_div(1.0f, normh * normv);
+    s = s * dt_recip(normh * normv);
   }
   return s;
 }
@@ -1577,7 +1576,7 @@ float4 interpolation_pixel4(ImageIn in, const float px, const float py, const in
     pixel += kv[i] * h;
   }
 
-  return pixel * fp32_div(1.0f, normh * normv);
+  return pixel * dt_recip(normh * normv);
 }
 
 // rotatepixels in ../basic.cl
@@ -1694,7 +1693,7 @@ float4 _lens_filter(ImageIn in, const float rx, const float ry, const int kwidth
       sum += in.Areadpixel(clip_mirror(i, iwidth - 1), clip_mirror(j, iheight - 1)) * w;
       weight += w;
     }
-  return lanczos != 0 ? sum * fp32_div(1.0f, weight) : sum;
+  return lanczos != 0 ? sum * dt_recip(weight) : sum;
 }
 
 // clip_rotate_bilinear, _bicubic, _lanczos2 and _lanczos3 in ../basic.cl in
@@ -1996,7 +1995,7 @@ void md_lens_correction(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= owidth || y >= oheight) return;
 
-  const float iscale = fp32_div(1.0f, scale);
+  const float iscale = dt_recip(scale);
   const float cx = (float(roox + x) - w2) * iscale;
   const float cy = (float(rooy + y) - h2) * iscale;
   const float radius = r * dt_hypot_refined(cx, cy);
@@ -2193,8 +2192,8 @@ float _lookup_unbounded_twosided(ImageIn lut, float x, StructuredBuffer<float> c
   // path to linear unbounded (does not clip x at 1)
   if(coeffs[o] >= 0.0f)
   {
-    const float ar = 1.0f / coeffs[o];
-    const float al = 1.0f - 1.0f / coeffs[o + 3];
+    const float ar = dt_recip(coeffs[o]);
+    const float al = 1.0f - dt_recip(coeffs[o + 3]);
     if(x < ar && x >= al)
     {
       const int xi = clamp(int(x * 65536.0f), 0, 0xffff);
@@ -2215,7 +2214,7 @@ float _lookup_unbounded_twosided(ImageIn lut, float x, StructuredBuffer<float> c
 // node can be left of it.
 float _tonecurve_lookup_L(ImageIn lut, float x, StructuredBuffer<float> a)
 {
-  if(x < 1.0f / a[0])
+  if(x < dt_recip(a[0]))
   {
     const int xi = clamp(int(x * 65536.0f), 0, 0xffff);
     return lut.readA(int2(xi & 0xff, xi >> 8)).x;
@@ -2395,7 +2394,7 @@ void _ashift(const uint3 gid, ImageIn in, ImageOut out, const int width, const i
       }
 
     // as ashift_bicubic in ../basic.cl, only the lanczos weights are normalized
-    if(lanczos != 0) pixel *= fp32_div(1.0f, weight);
+    if(lanczos != 0) pixel *= dt_recip(weight);
     pixel = (tx >= -1 && ty >= -1 && tx < iwidth && ty < iheight) ? pixel : float4(0.0f);
   }
   out.write(int2(x, y), pixel);

@@ -122,16 +122,16 @@ void cacorrect_green(uint3 gid : SV_DispatchThreadID,
   const int v1 = ewidth;
   const int v2 = 2 * ewidth;
   const int v3 = 3 * ewidth;
-  const float wtu = fp32_div(1.0f, fsquare(eps + abs(raw[i + v1] - raw[i - v1])
+  const float wtu = dt_recip(fsquare(eps + abs(raw[i + v1] - raw[i - v1])
                                              + abs(raw[i] - raw[i - v2])
                                              + abs(raw[i - v1] - raw[i - v3])));
-  const float wtd = fp32_div(1.0f, fsquare(eps + abs(raw[i - v1] - raw[i + v1])
+  const float wtd = dt_recip(fsquare(eps + abs(raw[i - v1] - raw[i + v1])
                                              + abs(raw[i] - raw[i + v2])
                                              + abs(raw[i + v1] - raw[i + v3])));
-  const float wtl = fp32_div(1.0f, fsquare(eps + abs(raw[i + 1] - raw[i - 1])
+  const float wtl = dt_recip(fsquare(eps + abs(raw[i + 1] - raw[i - 1])
                                              + abs(raw[i] - raw[i - 2])
                                              + abs(raw[i - 1] - raw[i - 3])));
-  const float wtr = fp32_div(1.0f, fsquare(eps + abs(raw[i - 1] - raw[i + 1])
+  const float wtr = dt_recip(fsquare(eps + abs(raw[i - 1] - raw[i + 1])
                                              + abs(raw[i] - raw[i + 2])
                                              + abs(raw[i + 1] - raw[i + 3])));
   green[i] = fp32_div(wtu * raw[i - v1] + wtd * raw[i + v1] + wtl * raw[i - 1] + wtr * raw[i + 1],
@@ -338,10 +338,10 @@ void cacorrect_correct(uint3 gid : SV_DispatchThreadID,
   }
   else
   {
-    const float p0 = fp32_div(1.0f, eps + abs(g - gshift[0]));
-    const float p1 = fp32_div(1.0f, eps + abs(g - gshift[1]));
-    const float p2 = fp32_div(1.0f, eps + abs(g - gshift[2]));
-    const float p3 = fp32_div(1.0f, eps + abs(g - gshift[3]));
+    const float p0 = dt_recip(eps + abs(g - gshift[0]));
+    const float p1 = dt_recip(eps + abs(g - gshift[1]));
+    const float p2 = dt_recip(eps + abs(g - gshift[2]));
+    const float p3 = dt_recip(eps + abs(g - gshift[3]));
     grbdiffint = fp32_div(p0 * grbdiff[0] + p1 * grbdiff[1] + p2 * grbdiff[2] + p3 * grbdiff[3],
                           p0 + p1 + p2 + p3);
     if(abs(grbdiffold) > abs(grbdiffint)) o = g - grbdiffint;

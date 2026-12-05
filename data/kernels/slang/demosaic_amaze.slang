@@ -823,10 +823,10 @@ void amaze_green_diag(uint3 gid : SV_DispatchThreadID,
 float _chroma(Buf d, int i, int ts)
 {
   const int v2 = 2 * ts, p1 = -ts + 1, p3 = -3 * ts + 3, m1 = ts + 1, m3 = 3 * ts + 3;
-  const float wtnw = fp32_div(1.0f, eps + abs(d[i - m1] - d[i + m1]) + abs(d[i - m1] - d[i - m3]) + abs(d[i + m1] - d[i - m3]));
-  const float wtne = fp32_div(1.0f, eps + abs(d[i + p1] - d[i - p1]) + abs(d[i + p1] - d[i + p3]) + abs(d[i - p1] - d[i + p3]));
-  const float wtsw = fp32_div(1.0f, eps + abs(d[i - p1] - d[i + p1]) + abs(d[i - p1] - d[i + m3]) + abs(d[i + p1] - d[i - p3]));
-  const float wtse = fp32_div(1.0f, eps + abs(d[i + m1] - d[i - m1]) + abs(d[i + m1] - d[i - p3]) + abs(d[i - m1] - d[i + m3]));
+  const float wtnw = dt_recip(eps + abs(d[i - m1] - d[i + m1]) + abs(d[i - m1] - d[i - m3]) + abs(d[i + m1] - d[i - m3]));
+  const float wtne = dt_recip(eps + abs(d[i + p1] - d[i - p1]) + abs(d[i + p1] - d[i + p3]) + abs(d[i - p1] - d[i + p3]));
+  const float wtsw = dt_recip(eps + abs(d[i - p1] - d[i + p1]) + abs(d[i - p1] - d[i + m3]) + abs(d[i + p1] - d[i - p3]));
+  const float wtse = dt_recip(eps + abs(d[i + m1] - d[i - m1]) + abs(d[i + m1] - d[i - p3]) + abs(d[i - m1] - d[i + m3]));
 
   return fp32_div(wtnw * (1.325f * d[i - m1] - 0.175f * d[i - m3] - 0.075f * d[i - m1 - 2] - 0.075f * d[i - m1 - v2])
                   + wtne * (1.325f * d[i + p1] - 0.175f * d[i + p3] - 0.075f * d[i + p1 + 2] - 0.075f * d[i + p1 + v2])
@@ -886,7 +886,7 @@ void amaze_output(uint3 gid : SV_DispatchThreadID,
   { // G site: the color differences of the four R/B neighbors
     g = cfa[i];
     const float wu = hvwt[i - v1], wd = hvwt[i + v1], wl = 1.0f - hvwt[i - 1], wr = 1.0f - hvwt[i + 1];
-    const float temp = fp32_div(1.0f, wu + 2.0f - hvwt[i + 1] - hvwt[i - 1] + wd);
+    const float temp = dt_recip(wu + 2.0f - hvwt[i + 1] - hvwt[i - 1] + wd);
     r = g - (wu * dgr[i - v1] + wr * dgr[i + 1] + wl * dgr[i - 1] + wd * dgr[i + v1]) * temp;
     b = g - (wu * dgb[i - v1] + wr * dgb[i + 1] + wl * dgb[i - 1] + wd * dgb[i + v1]) * temp;
   }

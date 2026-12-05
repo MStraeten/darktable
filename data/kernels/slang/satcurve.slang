@@ -34,7 +34,7 @@ static const float FLT_MIN = 1.175494350822287507969e-38f;
 // colorspace.slang with the bin wrap of satcurve.cl
 float satcurve_lookup_gamut(StructuredBuffer<float> gamut_lut, float h)
 {
-  const float position = (h + M_PI_F) * float(LUT_ELEM) / (2.0f * M_PI_F);
+  const float position = fp32_div((h + M_PI_F) * float(LUT_ELEM), DT_2PI_F);
   const float position_floor = floor(position);
   const int bin0 = int(position_floor) % LUT_ELEM;
   const int bin1 = (bin0 + 1) % LUT_ELEM;
@@ -88,8 +88,8 @@ float curve_to_factor(float c)
 float satcurve_ucs_gamut_saturation(float J, float h, float L_white, StructuredBuffer<float> gamut_lut)
 {
   const float max_colorfulness = max(satcurve_lookup_gamut(gamut_lut, h), FLT_MIN);
-  const float max_chroma = 15.932993652962535f * dtcl_pow(J / L_white, 0.6523997524738018f)
-                           * dtcl_pow(max_colorfulness, 0.6007557017508491f) / L_white;
+  const float max_chroma = fp32_div((15.932993652962535f * dtcl_pow(J / L_white, 0.6523997524738018f))
+                                    * dtcl_pow(max_colorfulness, 0.6007557017508491f), L_white);
   const float4 HSB_gamut_boundary = dt_UCS_JCH_to_HSB(float4(J, max_chroma, h, 0.f));
   return max(HSB_gamut_boundary.y, FLT_MIN);
 }

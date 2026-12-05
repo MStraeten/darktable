@@ -25,7 +25,7 @@ import rgb_norms;
 // node can be left of it.
 float _lookup_curve(ImageIn lut, float x, float a[3])
 {
-  if(x < 1.0f / a[0])
+  if(x < dt_recip(a[0]))
   {
     const int xi = clamp(int(x * 65536.0f), 0, 0xffff);
     return lut.readA(int2(xi & 0xff, xi >> 8)).x;
