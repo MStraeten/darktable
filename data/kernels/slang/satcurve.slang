@@ -35,10 +35,9 @@ static const float FLT_MIN = 1.175494350822287507969e-38f;
 float satcurve_lookup_gamut(StructuredBuffer<float> gamut_lut, float h)
 {
   const float position = fp32_div((h + M_PI_F) * float(LUT_ELEM), DT_2PI_F);
-  const float position_floor = floor(position);
-  const int bin0 = int(position_floor) % LUT_ELEM;
-  const int bin1 = (bin0 + 1) % LUT_ELEM;
-  const float f = position - position_floor;
+  const int bin0 = (int)floor(position) & (LUT_ELEM - 1);
+  const int bin1 = (bin0 + 1) & (LUT_ELEM - 1);
+  const float f = position - floor(position);
   return gamut_lut[bin0] * (1.f - f) + gamut_lut[bin1] * f;
 }
 
