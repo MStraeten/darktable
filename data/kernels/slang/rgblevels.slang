@@ -59,7 +59,7 @@ void rgblevels(uint3 gid : SV_DispatchThreadID,
 
   if(x >= width || y >= height) return;
 
-  float4 pixel = in.read(int2(x, y));
+  float4 pixel = in.readA(int2(x, y));
 
   // levels is float[3][3] on the host
   const float levels_r[3] = { levels[0], levels[1], levels[2] };
@@ -79,7 +79,7 @@ void rgblevels(uint3 gid : SV_DispatchThreadID,
     if(lum > levels_r[0])
     {
       const float curve_lum = rgblevels_1c(lum, levels_r, inv_gamma[0], lutr);
-      ratio = curve_lum / lum;
+      ratio = fp32_div(curve_lum, lum);
     }
     pixel.xyz *= ratio;
   }

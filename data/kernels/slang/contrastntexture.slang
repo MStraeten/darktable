@@ -32,7 +32,7 @@ void contrastntexture_luminance(uint3 gid : SV_DispatchThreadID,
   if(x >= width || y >= height) return;
 
   const float4 pixel = in.Areadpixel(x, y);
-  const float norm = INVERSE_SQRT_3 * dtcl_sqrt(pixel.x * pixel.x + pixel.y * pixel.y + pixel.z * pixel.z)
+  const float norm = INVERSE_SQRT_3 * dt_sqrt_refined(pixel.x * pixel.x + pixel.y * pixel.y + pixel.z * pixel.z)
                      + noise_bias;
   log_luminance[y * width + x] = dtcl_log2(max(norm, NORM_MIN));
 }
@@ -156,7 +156,7 @@ void contrastntexture_display_lowpass(uint3 gid : SV_DispatchThreadID,
   if(x >= width || y >= height) return;
 
   const float l = dtcl_exp2(lowpass[y * width + x]);
-  const float intensity = l / (pivot_offset + l);
+  const float intensity = fp32_div(l, pivot_offset + l);
   float saturation = (intensity - 0.5f) * 2.0f;
   saturation *= saturation;
   const float4 tint = intensity < 0.5f ? float4(0.0f, 0.0f, 1.0f, 0.0f)

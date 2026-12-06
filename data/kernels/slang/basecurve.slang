@@ -36,11 +36,11 @@ void basecurve_lut(uint3 gid : SV_DispatchThreadID,
   if(x >= width || y >= height) return;
 
   const float a[3] = { coeffs[0], coeffs[1], coeffs[2] };
-  float4 pixel = in.read(int2(x, y));
+  float4 pixel = in.readA(int2(x, y));
   float ratio = 1.0f;
   const float lum = mul * dt_rgb_norm(pixel, preserve_colors, use_work_profile, profile_info[0], lut);
   if(lum > 0.0f)
-    ratio = mul * lookup_unbounded(table, lum, a) / lum;
+    ratio = fp32_div(mul * lookup_unbounded(table, lum, a), lum);
   pixel.xyz *= ratio;
   out.write(int2(x, y), max(pixel, 0.0f));
 }
@@ -57,7 +57,7 @@ void basecurve_legacy_lut(uint3 gid : SV_DispatchThreadID,
   if(x >= width || y >= height) return;
 
   const float a[3] = { coeffs[0], coeffs[1], coeffs[2] };
-  float4 pixel = in.read(int2(x, y));
+  float4 pixel = in.readA(int2(x, y));
   pixel.x = lookup_unbounded(table, mul * pixel.x, a);
   pixel.y = lookup_unbounded(table, mul * pixel.y, a);
   pixel.z = lookup_unbounded(table, mul * pixel.z, a);
@@ -74,17 +74,17 @@ void basecurve_compute_features(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  float4 value = in.read(int2(x, y));
+  float4 value = in.readA(int2(x, y));
   const float ma = max(value.x, max(value.y, value.z));
   const float mi = min(value.x, min(value.y, value.z));
-  const float sat = 0.1f + 0.1f * (ma - mi) / max(1.0e-4f, ma);
+  const float sat = 0.1f + fp32_div(0.1f * (ma - mi), max(1.0e-4f, ma));
 
   const float c = 0.54f;
   float v = abs(value.x - c);
   v = max(abs(value.y - c), v);
   v = max(abs(value.z - c), v);
   const float var = 0.5f;
-  value.w = sat * (0.2f + dt_fast_expf(-v * v / (var * var)));
+  value.w = sat * (0.2f + dt_fast_expf(fp32_div(-v * v, var * var)));
   out.write(int2(x, y), value);
 }
 
@@ -147,7 +147,7 @@ void basecurve_detail(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  out.write(int2(x, y), in.read(int2(x, y)) - det.read(int2(x, y)));
+  out.write(int2(x, y), in.readA(int2(x, y)) - det.readA(int2(x, y)));
 }
 
 // the weight in alpha gains the local contrast of the detail level
@@ -161,9 +161,9 @@ void basecurve_adjust_features(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  float4 input = in.read(int2(x, y));
-  const float4 detail = det.read(int2(x, y));
-  input.w *= 0.1f + sqrt(detail.x * detail.x + detail.y * detail.y + detail.z * detail.z);
+  float4 input = in.readA(int2(x, y));
+  const float4 detail = det.readA(int2(x, y));
+  input.w *= 0.1f + dt_sqrt_refined(detail.x * detail.x + detail.y * detail.y + detail.z * detail.z);
   out.write(int2(x, y), input);
 }
 
@@ -180,9 +180,9 @@ void basecurve_blend(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  float4 comb = first != 0 ? float4(0.0f) : in.read(int2(x, y));
-  const float4 collect = col.read(int2(x, y));
-  const float4 temp = laplacian != 0 ? tmp.read(int2(x, y)) : float4(0.0f);
+  float4 comb = first != 0 ? float4(0.0f) : in.readA(int2(x, y));
+  const float4 collect = col.readA(int2(x, y));
+  const float4 temp = laplacian != 0 ? tmp.readA(int2(x, y)) : float4(0.0f);
   comb.xyz += (collect.xyz - temp.xyz) * collect.w;
   comb.w += collect.w;
   out.write(int2(x, y), comb);
@@ -197,8 +197,9 @@ void basecurve_normalize(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  float4 comb = in.read(int2(x, y));
-  comb.xyz /= (comb.w > 1.0e-8f) ? comb.w : 1.0f;
+  float4 comb = in.readA(int2(x, y));
+  if(comb.w > 1.0e-8f)
+    comb.xyz = float3(fp32_div(comb.x, comb.w), fp32_div(comb.y, comb.w), fp32_div(comb.z, comb.w));
   out.write(int2(x, y), comb);
 }
 
@@ -212,7 +213,7 @@ void basecurve_reconstruct(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  out.write(int2(x, y), in.read(int2(x, y)) + tmp.read(int2(x, y)));
+  out.write(int2(x, y), in.readA(int2(x, y)) + tmp.readA(int2(x, y)));
 }
 
 [shader("compute")]
@@ -225,7 +226,7 @@ void basecurve_finalize(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  float4 pixel = max(comb.read(int2(x, y)), 0.0f);
-  pixel.w = in.read(int2(x, y)).w;
+  float4 pixel = max(comb.readA(int2(x, y)), 0.0f);
+  pixel.w = in.readA(int2(x, y)).w;
   out.write(int2(x, y), pixel);
 }

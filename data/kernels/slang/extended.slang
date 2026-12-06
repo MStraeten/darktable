@@ -820,7 +820,7 @@ void _colormapping_clusters(const float4 col, const int n, StructuredBuffer<floa
   for(int k = 0; k < n; k++)
   {
     const float dist2 = (col.y - mean[k].x) * (col.y - mean[k].x) + (col.z - mean[k].y) * (col.z - mean[k].y);
-    weight[k] = dist2 > 1.0e-6f ? 1.0f / dist2 : -1.0f; // direct hits marked as -1
+    weight[k] = dist2 > 1.0e-6f ? dt_recip(dist2) : -1.0f; // direct hits marked as -1
     if(dist2 < mdist) mdist = dist2;
   }
   // correction in case of direct hits
@@ -829,7 +829,7 @@ void _colormapping_clusters(const float4 col, const int n, StructuredBuffer<floa
   float sum = 0.0f;
   for(int k = 0; k < n; k++) sum += weight[k];
   if(sum > 0.0f)
-    for(int k = 0; k < n; k++) weight[k] /= sum;
+    for(int k = 0; k < n; k++) weight[k] = fp32_div(weight[k], sum);
 }
 
 [shader("compute")]
@@ -844,7 +844,7 @@ void colormapping_histogram(uint3 gid : SV_DispatchThreadID,
   if(x >= width || y >= height) return;
 
   const float L = in.Areadpixel(x, y).x;
-  const int bin = int(clamp(COLORMAPPING_HISTN * L / 100.0f, 0.0f, COLORMAPPING_HISTN - 1.0f));
+  const int bin = int(clamp(fp32_div(COLORMAPPING_HISTN * L, 100.0f), 0.0f, COLORMAPPING_HISTN - 1.0f));
   float dL = 0.5f * ((L * (1.0f - equalization) + source_ihist[target_hist[bin]] * equalization) - L) + 50.0f;
   dL = clamp(dL, 0.0f, 100.0f);
   out.write(int2(x, y), float4(dL, 0.0f, 0.0f, 0.0f));
@@ -902,15 +902,16 @@ void global_tonemap(uint3 gid : SV_DispatchThreadID,
     const float ldc = parameters.y;
     const float bl = parameters.z;
     const float lwmax = parameters.w;
-    pixel.x = 100.0f * (ldc * log(max(eps, l + 1.0f)) / log(max(eps, 2.0f + (dtcl_pow(l / lwmax, bl)) * 8.0f)));
+    pixel.x = 100.0f * fp32_div(ldc * log(max(eps, l + 1.0f)),
+                                 log(max(eps, 2.0f + (dtcl_pow(fp32_div(l, lwmax), bl)) * 8.0f)));
   }
   else if(op == 1)
   {
     const float m = max(0.0f, l - 0.004f);
-    pixel.x = 100.0f * ((m * (6.2f * m + 0.5f)) / (m * (6.2f * m + 1.7f) + 0.06f));
+    pixel.x = 100.0f * fp32_div(m * (6.2f * m + 0.5f), m * (6.2f * m + 1.7f) + 0.06f);
   }
   else
-    pixel.x = 100.0f * (l / (1.0f + l));
+    pixel.x = 100.0f * fp32_div(l, 1.0f + l);
 
   out.write(int2(x, y), pixel);
 }

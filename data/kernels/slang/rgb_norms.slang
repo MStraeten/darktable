@@ -43,7 +43,7 @@ public float dt_rgb_norm(float4 in, int norm, int work_profile, ProfileInfo prof
   }
   else if(norm == DT_RGB_NORM_AVERAGE)
   {
-    return (in.x + in.y + in.z) / 3.0f;
+    return fp32_div(in.x + in.y + in.z, 3.0f);
   }
   else if(norm == DT_RGB_NORM_SUM)
   {
@@ -59,7 +59,7 @@ public float dt_rgb_norm(float4 in, int norm, int work_profile, ProfileInfo prof
     const float G = in.y * in.y;
     const float B = in.z * in.z;
     const float sum = R + G + B;
-    return sum != 0.0f ? (in.x * R + in.y * G + in.z * B) / sum : 0.0f;
+    return sum != 0.0f ? fp32_div(in.x * R + in.y * G + in.z * B, sum) : 0.0f;
   }
-  else return (in.x + in.y + in.z) / 3.0f;
+  else return fp32_div(in.x + in.y + in.z, 3.0f);
 }

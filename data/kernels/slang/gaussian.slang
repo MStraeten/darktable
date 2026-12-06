@@ -313,9 +313,9 @@ float4 _overlay(const float4 in_a, const float4 in_b, const float opacity, const
     const float la = unbound.x ? a.x : clamp(a.x, lmin, lmax);
     float lb = (b.x - halfmax) * float(sign(opacity)) * float(sign(lmax - la)) + halfmax;
     lb = unbound.w ? lb : clamp(lb, lmin, lmax);
-    const float lref = copysign(abs(la) > low_approximation ? 1.0f / abs(la) : 1.0f / low_approximation, la);
-    const float href = copysign(abs(1.0f - la) > low_approximation ? 1.0f / abs(1.0f - la)
-                                                                   : 1.0f / low_approximation, 1.0f - la);
+    const float lref = copysign(abs(la) > low_approximation ? dt_recip(abs(la)) : dt_recip(low_approximation), la);
+    const float href = copysign(abs(1.0f - la) > low_approximation ? dt_recip(abs(1.0f - la))
+                                                                   : dt_recip(low_approximation), 1.0f - la);
 
     const float chunk = opacity2 > 1.0f ? 1.0f : opacity2;
     const float optrans = chunk * transform;
@@ -357,17 +357,17 @@ void shadows_highlights_mix(uint3 gid : SV_DispatchThreadID,
   m.x = 100.0f - mask.Areadsingle(x, y);
 
   // white point adjustment
-  io.x = io.x > 0.0f ? io.x / whitepoint : io.x;
-  m.x = m.x > 0.0f ? m.x / whitepoint : m.x;
+  io.x = io.x > 0.0f ? fp32_div(io.x, whitepoint) : io.x;
+  m.x = m.x > 0.0f ? fp32_div(m.x, whitepoint) : m.x;
 
   // overlay highlights
-  float xform = clipf(1.0f - 0.01f * m.x / (1.0f - compress));
+  float xform = clipf(1.0f - fp32_div(0.01f * m.x, 1.0f - compress));
   bool4 unbound = bool4((flags & UNBOUND_HIGHLIGHTS_L) != 0, (flags & UNBOUND_HIGHLIGHTS_A) != 0,
                         (flags & UNBOUND_HIGHLIGHTS_B) != 0, unbound_mask != 0);
   io = _overlay(io, m, -highlights, xform, 1.0f - highlights_ccorrect, unbound, low_approximation);
 
   // overlay shadows
-  xform = clipf(0.01f * m.x / (1.0f - compress) - compress / (1.0f - compress));
+  xform = clipf(fp32_div(0.01f * m.x, 1.0f - compress) - fp32_div(compress, 1.0f - compress));
   unbound = bool4((flags & UNBOUND_SHADOWS_L) != 0, (flags & UNBOUND_SHADOWS_A) != 0,
                   (flags & UNBOUND_SHADOWS_B) != 0, unbound_mask != 0);
   io = _overlay(io, m, shadows, xform, shadows_ccorrect, unbound, low_approximation);

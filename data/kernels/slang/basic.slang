@@ -502,7 +502,7 @@ void whitebalance_1f(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   _keep_xtrans(xtrans, width, out);
   if(x >= width || y >= height) return;
-  const float pixel = in.readsingle(x, y);
+  const float pixel = in.Areadsingle(x, y);
   out.write(int2(x, y), float4(pixel * coeffs[FC(y, x, filters)]));
 }
 
@@ -516,7 +516,7 @@ void whitebalance_1f_xtrans(uint3 gid : SV_DispatchThreadID,
   const int x = gid.x;
   const int y = gid.y;
   if(x >= width || y >= height) return;
-  const float pixel = in.readsingle(x, y);
+  const float pixel = in.Areadsingle(x, y);
   out.write(int2(x, y), float4(pixel * coeffs[FCxtrans(y, x, xtrans)]));
 }
 
@@ -2567,7 +2567,7 @@ void invert_1f(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  const float pixel = in.readsingle(x, y);
+  const float pixel = in.Areadsingle(x, y);
   out.write(int2(x, y), float4(clipf(color[FC(ry + y, rx + x, filters)] - pixel), 0.0f, 0.0f, 0.0f));
 }
 
@@ -2581,7 +2581,7 @@ void invert_4f(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  float4 pixel = in.readpixel(x, y);
+  float4 pixel = in.Areadpixel(x, y);
   pixel.xyz = clamp(float3(color[0], color[1], color[2]) - pixel.xyz, 0.0f, 1.0f);
   out.write(int2(x, y), pixel);
 }
