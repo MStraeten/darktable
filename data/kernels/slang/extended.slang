@@ -877,6 +877,8 @@ void colormapping_mapping(uint3 gid : SV_DispatchThreadID,
     opixel.y += weight[c] * ((ipixel.y - target_mean[c].x) * var_ratio[c].x + source_mean[mapio[c]].x);
     opixel.z += weight[c] * ((ipixel.z - target_mean[c].y) * var_ratio[c].y + source_mean[mapio[c]].y);
   }
+  // black has no chroma, as on the CPU (colormapping.c process)
+  if(opixel.x <= 0.0f) opixel.y = opixel.z = 0.0f;
   opixel.w = ipixel.w;
   out.write(int2(x, y), opixel);
 }
