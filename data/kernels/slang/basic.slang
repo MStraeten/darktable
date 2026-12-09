@@ -1791,12 +1791,15 @@ void liquify_warp(uint3 gid : SV_DispatchThreadID,
   out.write(int2(x, y), pixel);
 }
 
-// lens_distort_bilinear, _bicubic, _lanczos2 and _lanczos3 in ../basic.cl:
-// mode 0 is bilinear, otherwise kwidth and lanczos select the filter
+// lens_distort_* in ../basic.cl: each channel sampled at its lensfun
+// coordinate through interpolation_compute_single(), with the taps and
+// summation order of the CPU path. As on the CPU, alpha is only sampled, at
+// the green coordinate, while a mask is displayed. The shaders below pass the
+// interpolator as constants, which lets the compiler unroll the taps.
 void _lens_distort(const uint3 gid, ImageIn in, ImageOut out, const int width, const int height,
                    const int iwidth, const int iheight, const int roi_in_x, const int roi_in_y,
                    StructuredBuffer<float> pi, const int do_nan_checks, const int step, const int gwidth,
-                   const int bilinear, const int kwidth, const int lanczos)
+                   const int show_mask, const int itor_mode, const int itor_width)
 {
   const int x = gid.x;
   const int y = gid.y;
@@ -1817,18 +1820,14 @@ void _lens_distort(const uint3 gid, ImageIn in, ImageOut out, const int width, c
   }
 
   float4 pixel = float4(0.0f);
-  for(int c = 0; c < 3; c++)
+  for(int c = 0; c < (show_mask != 0 ? 4 : 3); c++)
   {
+    const int plane = c == 3 ? 1 : c;
     // held inside the input as in the CPU path of src/iop/lens.cc, so that
     // coordinates past the edge sample the edge pixel
-    const float rx = fmax(fmin(ppi[2 * c] - float(roi_in_x), float(iwidth) - 1.0f), 0.0f);
-    const float ry = fmax(fmin(ppi[2 * c + 1] - float(roi_in_y), float(iheight) - 1.0f), 0.0f);
-    const float4 px = bilinear != 0 ? _lens_bilinear(in, rx, ry, iwidth, iheight)
-                                    : _lens_filter(in, rx, ry, kwidth, lanczos, iwidth, iheight);
-    // green carries the mask along
-    if(c == 0) pixel.x = px.x;
-    else if(c == 1) pixel.yw = px.yw;
-    else pixel.z = px.z;
+    const float rx = fmax(fmin(ppi[2 * plane] - float(roi_in_x), float(iwidth) - 1.0f), 0.0f);
+    const float ry = fmax(fmin(ppi[2 * plane + 1] - float(roi_in_y), float(iheight) - 1.0f), 0.0f);
+    pixel[c] = interpolation_compute_single(in, itor_mode, itor_width, rx, ry, iwidth, iheight, c);
   }
 
   pixel = all(isfinite(pixel.xyz)) ? pixel : float4(0.0f);
@@ -1841,9 +1840,9 @@ void lens_distort_bilinear(uint3 gid : SV_DispatchThreadID,
                            uniform ImageIn in, uniform ImageOut out, uniform int width, uniform int height,
                            uniform int iwidth, uniform int iheight, uniform int roi_in_x, uniform int roi_in_y,
                            uniform StructuredBuffer<float> pi, uniform int do_nan_checks,
-                           uniform int step, uniform int gwidth)
+                           uniform int step, uniform int gwidth, uniform int show_mask)
 {
-  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, 1, 1, 0);
+  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, show_mask, 0, 1);
 }
 
 [shader("compute")]
@@ -1852,9 +1851,9 @@ void lens_distort_bicubic(uint3 gid : SV_DispatchThreadID,
                           uniform ImageIn in, uniform ImageOut out, uniform int width, uniform int height,
                           uniform int iwidth, uniform int iheight, uniform int roi_in_x, uniform int roi_in_y,
                           uniform StructuredBuffer<float> pi, uniform int do_nan_checks,
-                          uniform int step, uniform int gwidth)
+                          uniform int step, uniform int gwidth, uniform int show_mask)
 {
-  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, 0, 2, 0);
+  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, show_mask, 1, 2);
 }
 
 [shader("compute")]
@@ -1863,9 +1862,9 @@ void lens_distort_lanczos2(uint3 gid : SV_DispatchThreadID,
                            uniform ImageIn in, uniform ImageOut out, uniform int width, uniform int height,
                            uniform int iwidth, uniform int iheight, uniform int roi_in_x, uniform int roi_in_y,
                            uniform StructuredBuffer<float> pi, uniform int do_nan_checks,
-                           uniform int step, uniform int gwidth)
+                           uniform int step, uniform int gwidth, uniform int show_mask)
 {
-  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, 0, 2, 2);
+  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, show_mask, 2, 2);
 }
 
 [shader("compute")]
@@ -1874,9 +1873,9 @@ void lens_distort_lanczos3(uint3 gid : SV_DispatchThreadID,
                            uniform ImageIn in, uniform ImageOut out, uniform int width, uniform int height,
                            uniform int iwidth, uniform int iheight, uniform int roi_in_x, uniform int roi_in_y,
                            uniform StructuredBuffer<float> pi, uniform int do_nan_checks,
-                           uniform int step, uniform int gwidth)
+                           uniform int step, uniform int gwidth, uniform int show_mask)
 {
-  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, 0, 3, 3);
+  _lens_distort(gid, in, out, width, height, iwidth, iheight, roi_in_x, roi_in_y, pi, do_nan_checks, step, gwidth, show_mask, 3, 3);
 }
 
 float _calc_vignette_spline(const float radius, StructuredBuffer<float> spline, const int splinesize)

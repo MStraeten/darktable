@@ -26,9 +26,9 @@ float4 opacity_masks(float x, float shadows_weight, float highlights_weight,
 {
   float4 res;
   const float x_offset = (x - mask_grey_fulcrum);
-  const float x_offset_norm = x_offset / mask_grey_fulcrum;
-  const float alpha = 1.f / (1.f + dtcl_exp(x_offset_norm * shadows_weight));    // opacity of shadows
-  const float beta = 1.f / (1.f + dtcl_exp(-x_offset_norm * highlights_weight)); // opacity of highlights
+  const float x_offset_norm = fp32_div(x_offset, mask_grey_fulcrum);
+  const float alpha = dt_recip(1.f + dtcl_exp(x_offset_norm * shadows_weight));    // opacity of shadows
+  const float beta = dt_recip(1.f + dtcl_exp(-x_offset_norm * highlights_weight)); // opacity of highlights
   const float gamma = dtcl_exp(-fsquare(x_offset) * midtones_weight / 4.f) * fsquare(1.f - alpha)
                       * fsquare(1.f - beta) * 8.f; // opacity of midtones
 
@@ -163,7 +163,7 @@ void colorbalancergb(uint3 gid : SV_DispatchThreadID,
     float4 Jab = XYZ_to_JzAzBz(XYZ_D65);
 
     // convert to JCh
-    float JC[2] = { Jab.x, dt_hypot(Jab.y, Jab.z) }; // brightness/chroma vector
+    float JC[2] = { Jab.x, dt_fast_hypot(Jab.y, Jab.z) }; // brightness/chroma vector
     const float h = dt_atan2(Jab.z, Jab.y);              // hue: (a, b) angle
 
     // project JC onto S, the saturation eigenvector, with orthogonal vector O
@@ -245,7 +245,7 @@ void colorbalancergb(uint3 gid : SV_DispatchThreadID,
     float4 JCH = xyY_to_dt_UCS_JCH(xyY, L_white);
     float4 HCB = dt_UCS_JCH_to_HCB(JCH);
 
-    const float radius = dt_hypot_refined(HCB.y, HCB.z);
+    const float radius = dt_fast_hypot(HCB.y, HCB.z);
     const float sin_T = (radius > 0.f) ? HCB.y / radius : 0.f;
     const float cos_T = (radius > 0.f) ? HCB.z / radius : 0.f;
     const float M_rot_inv[2][2] = { { cos_T, sin_T }, { -sin_T, cos_T } };
@@ -256,11 +256,11 @@ void colorbalancergb(uint3 gid : SV_DispatchThreadID,
     float a = max(1.f + saturation_global + dot(opacities, saturation4), 0.f);
     const float b = max(1.f + brilliance_global + dot(opacities, brilliance4), 0.f);
 
-    const float max_a = dt_hypot_refined(P, W) / P;
+    const float max_a = fp32_div(dt_fast_hypot(P, W), P);
     a = soft_clip(a, 0.5f * max_a, max_a);
 
     const float P_prime = (a - 1.f) * P;
-    const float W_prime = dtcl_sqrt(fsquare(P) * (1.f - fsquare(a)) + fsquare(W)) * b;
+    const float W_prime = dt_sqrt_refined(fsquare(P) * (1.f - fsquare(a)) + fsquare(W)) * b;
 
     HCB.y = max(M_rot_inv[0][0] * P_prime + M_rot_inv[0][1] * W_prime, 0.f);
     HCB.z = max(M_rot_inv[1][0] * P_prime + M_rot_inv[1][1] * W_prime, 0.f);
@@ -629,7 +629,7 @@ void graduatednd(uint3 gid : SV_DispatchThreadID,
   if(density > 0.0f)
   {
     const float dens = dtcl_exp2(density * clipf(0.5f + len));
-    pixel = pixel / (color + (float4(1.0f) - color) * float4(dens));
+    pixel = fp32_div_4(pixel, color + (float4(1.0f) - color) * float4(dens));
   }
   else
   {
@@ -728,8 +728,8 @@ void colorbalance(uint3 gid : SV_DispatchThreadID,
   sRGB = select(sRGB <= float4(0.0031308f), 12.92f * sRGB,
                 (1.0f + 0.055f) * dtcl_pow(sRGB, float4(1.0f / 2.4f)) - float4(0.055f));
   sRGB = dtcl_pow(max(((sRGB - float4(1.0f)) * lift + float4(1.0f)) * gain, float4(0.0f)), gamma_inv);
-  sRGB = select(sRGB <= float4(0.04045f), sRGB / 12.92f,
-                dtcl_pow((sRGB + float4(0.055f)) / (1.0f + 0.055f), float4(2.4f)));
+  sRGB = select(sRGB <= float4(0.04045f), fp32_div_4(sRGB, float4(12.92f)),
+                dtcl_pow(fp32_div_4(sRGB + float4(0.055f), float4(1.0f + 0.055f)), float4(2.4f)));
   Lab.xyz = XYZ_to_Lab(sRGB_to_XYZ(sRGB)).xyz;
   out.write(int2(x, y), Lab);
 }
@@ -747,7 +747,7 @@ float4 _colorbalance_finish(float4 RGB, float contrast, float grey, float satura
 
   // fulcrum contrast
   if(contrast != 1.0f)
-    RGB = select(RGB <= float4(0.0f), float4(0.0f), dtcl_pow(RGB / float4(grey), float4(contrast)) * float4(grey));
+    RGB = select(RGB <= float4(0.0f), float4(0.0f), dtcl_pow(fp32_div_4(RGB, float4(grey)), float4(contrast)) * float4(grey));
   return RGB;
 }
 

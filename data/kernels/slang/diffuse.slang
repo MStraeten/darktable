@@ -172,11 +172,11 @@ void diffuse_pde(uint3 gid : SV_DispatchThreadID,
 
     // cos and sin of arg(grad) and arg(lapl), with arg forced to 0 where the
     // magnitude is 0
-    const float4 magnitude_grad = dtcl_sqrt(sqf(gradient[0]) + sqf(gradient[1]));
+    const float4 magnitude_grad = dt_fast_hypot_4(gradient[0], gradient[1]);
     gradient[0] = select(magnitude_grad != 0.f, gradient[0] / magnitude_grad, float4(1.f));
     gradient[1] = select(magnitude_grad != 0.f, gradient[1] / magnitude_grad, float4(0.f));
 
-    const float4 magnitude_lapl = dtcl_sqrt(sqf(laplacian[0]) + sqf(laplacian[1]));
+    const float4 magnitude_lapl = dt_fast_hypot_4(laplacian[0], laplacian[1]);
     laplacian[0] = select(magnitude_lapl != 0.f, laplacian[0] / magnitude_lapl, float4(1.f));
     laplacian[1] = select(magnitude_lapl != 0.f, laplacian[1] / magnitude_lapl, float4(0.f));
 

@@ -251,8 +251,8 @@ void green_equilibration_lavg(uint3 gid : SV_DispatchThreadID, uint3 lid : SV_Gr
     const float o2_3 = BUF(-2, 0);
     const float o2_4 = BUF(2, 0);
 
-    const float m1 = fp32_div(o1_1 + o1_2 + o1_3 + o1_4, 4.0f);
-    const float m2 = fp32_div(o2_1 + o2_2 + o2_3 + o2_4, 4.0f);
+    const float m1 = (o1_1 + o1_2 + o1_3 + o1_4) * 0.25f;
+    const float m2 = (o2_1 + o2_2 + o2_3 + o2_4) * 0.25f;
 
     if(m2 > 0.0f && m1 > 0.0f && fp32_div(m1, m2) < 2.0f)
     {

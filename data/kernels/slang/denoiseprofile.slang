@@ -44,12 +44,12 @@ void denoiseprofile_precondition(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  const float4 pixel = in.readpixel(x, y);
+  const float4 pixel = in.Areadpixel(x, y);
   const float alpha = pixel.w;
 
-  const float4 t = max(pixel / a, 0.f);
+  const float4 t = max(fp32_div_4(pixel, a), 0.f);
   const float4 d = max(float4(0.0f), t + float4(0.375f) + sigma2);
-  float4 s = 2.0f * dtcl_sqrt(d);
+  float4 s = 2.0f * dt_sqrt_refined_4(d);
 
   s.w = alpha;
   out.write(int2(x, y), s);
@@ -66,10 +66,10 @@ void denoiseprofile_precondition_v2(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  const float4 pixel = in.readpixel(x, y);
+  const float4 pixel = in.Areadpixel(x, y);
   const float alpha = pixel.w;
 
-  float4 t = max(2.0f * dtcl_pow(max(float4(0.0f), pixel / wb + b), 1.0f - p / 2.0f) / ((-p + 2.0f) * dtcl_sqrt(a)), 0.f);
+  float4 t = max(2.0f * dtcl_pow(max(float4(0.0f), pixel / wb + b), 1.0f - p / 2.0f) / ((-p + 2.0f) * dt_sqrt_refined_4(a)), 0.f);
 
   t.w = alpha;
   out.write(int2(x, y), t);
@@ -87,10 +87,10 @@ void denoiseprofile_precondition_Y0U0V0(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  const float4 pixel = in.readpixel(x, y);
+  const float4 pixel = in.Areadpixel(x, y);
   const float alpha = pixel.w;
 
-  const float4 t = max(2.0f * dtcl_pow(max(float4(0.0f), pixel + b), 1.0f - p / 2.0f) / ((-p + 2.0f) * dtcl_sqrt(a)), 0.f);
+  const float4 t = max(2.0f * dtcl_pow(max(float4(0.0f), pixel + b), 1.0f - p / 2.0f) / ((-p + 2.0f) * dt_sqrt_refined_4(a)), 0.f);
 
   float4 outpx = float4(0.0f);
   outpx.x += toY0U0V0[0] * t.x;
@@ -174,7 +174,7 @@ void denoiseprofile_vert(uint3 gid : SV_DispatchThreadID,
     distacc += U4_in[clamp(y + pj, 0, height - 1) * width + x];
 
   distacc += U4_single_pixel[gidx] * (2 * P + 1) * (2 * P + 1) * central_pixel_weight;
-  distacc /= (1.0f + central_pixel_weight);
+  distacc = fp32_div(distacc, 1.0f + central_pixel_weight);
 
   distacc = fast_mexp2f(max(0.0f, distacc * norm - 2.0f));
 
@@ -250,11 +250,11 @@ void denoiseprofile_finish_v2(uint3 gid : SV_DispatchThreadID,
   const float4 u2 = U2[gidx];
   const float alpha = in.readalpha(x, y);
 
-  float4 px = u2.w > 0.0f ? u2 / u2.w : float4(0.0f);
+  float4 px = u2.w > 0.0f ? fp32_div_4(u2, float4(u2.w)) : float4(0.0f);
 
   const float4 delta = px * px + float4(bias);
-  const float4 denominator = 4.0f / (sqrt(a) * (2.0f - p));
-  const float4 z1 = (px + dtcl_sqrt(max(float4(0.0f), delta))) / denominator;
+  const float4 denominator = fp32_div_4(float4(4.0f), dt_sqrt_refined_4(a) * (2.0f - p));
+  const float4 z1 = fp32_div_4(px + dt_sqrt_refined_4(max(float4(0.0f), delta)), denominator);
   px = max(dtcl_pow(z1, dt_recip_4(1.0f - p / 2.0f)) - b, 0.f);
   px = px * wb;
   px.w = alpha;
@@ -293,13 +293,13 @@ void denoiseprofile_backtransform_v2(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  float4 px = in.readpixel(x, y);
+  float4 px = in.Areadpixel(x, y);
   const float alpha = px.w;
 
   px = max(float4(0.0f), px);
   const float4 delta = px * px + float4(bias);
-  const float4 denominator = 4.0f / (sqrt(a) * (2.0f - p));
-  const float4 z1 = (px + sqrt(max(float4(0.0f), delta))) / denominator;
+  const float4 denominator = fp32_div_4(float4(4.0f), dt_sqrt_refined_4(a) * (2.0f - p));
+  const float4 z1 = fp32_div_4(px + dt_sqrt_refined_4(max(float4(0.0f), delta)), denominator);
   px = max(dtcl_pow(z1, dt_recip_4(1.0f - p / 2.0f)) - b, 0.f);
   px = px * wb;
   px.w = alpha;
@@ -318,7 +318,7 @@ void denoiseprofile_backtransform_Y0U0V0(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  const float4 t = in.readpixel(x, y);
+  const float4 t = in.Areadpixel(x, y);
   const float alpha = t.w;
 
   float4 px = float4(0.0f);
@@ -334,8 +334,8 @@ void denoiseprofile_backtransform_Y0U0V0(uint3 gid : SV_DispatchThreadID,
 
   px = max(float4(0.0f), px);
   const float4 delta = px * px + float4(bias) * wb;
-  const float4 denominator = 4.0f / (sqrt(a) * (2.0f - p));
-  const float4 z1 = (px + sqrt(max(float4(0.0f), delta))) / denominator;
+  const float4 denominator = fp32_div_4(float4(4.0f), dt_sqrt_refined_4(a) * (2.0f - p));
+  const float4 z1 = fp32_div_4(px + dt_sqrt_refined_4(max(float4(0.0f), delta)), denominator);
   px = max(dtcl_pow(z1, dt_recip_4(1.0f - p / 2.0f)) - b, 0.f);
   px.w = alpha;
   out.write(int2(x, y), px);
@@ -383,7 +383,7 @@ void denoiseprofile_decompose(uint3 gid : SV_DispatchThreadID,
       wgt += w;
     }
 
-  sum /= wgt;
+  sum = fp32_div_4(sum, wgt);
   sum.w = pixel.w;
 
   detail.write(int2(x, y), pixel - sum);

@@ -91,9 +91,9 @@ void nlmeans_finish(uint3 gid : SV_DispatchThreadID,
   const int y = gid.y;
   if(x >= width || y >= height) return;
 
-  const float4 i = in.readpixel(x, y);
+  const float4 i = in.Areadpixel(x, y);
   const float4 u2 = U2[y * width + x];
-  float4 o = i * (float4(1.0f) - weight) + u2 / u2.w * weight;
+  float4 o = i * (float4(1.0f) - weight) + fp32_div_4(u2, float4(u2.w)) * weight;
   o.w = i.w;
   out.write(int2(x, y), o);
 }

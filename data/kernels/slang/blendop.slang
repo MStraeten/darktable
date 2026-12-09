@@ -173,7 +173,7 @@ float4 HSL_2_RGB(float4 HSL)
 
 float4 JzAzBz_to_JzCzhz(float4 JzAzBz)
 {
-  const float h = dt_atan2(JzAzBz.z, JzAzBz.y) / DT_2PI_F;
+  const float h = fp32_div(dt_atan2(JzAzBz.z, JzAzBz.y), DT_2PI_F);
   float4 JzCzhz;
   JzCzhz.x = JzAzBz.x;
   JzCzhz.y = dt_fast_hypot(JzAzBz.y, JzAzBz.z);

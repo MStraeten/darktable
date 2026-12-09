@@ -232,7 +232,7 @@ void satcurvergb(uint3 gid : SV_DispatchThreadID,
     const float s_out = satcurve_soft_clip(max(s_in_sat * sat_factor, 0.f), 0.8f, 1.f) * gamut;
 
     const float r = dt_hypot(Jz, Cz);
-    const float inv_norm = 1.f / sqrt(1.f + s_out * s_out);
+    const float inv_norm = dt_recip(dt_sqrt_refined(1.f + s_out * s_out));
 
     float Jz_tmp = r * inv_norm;
     float Cz_tmp = clip_jz_chroma(Jz_tmp, r * s_out * inv_norm, ch, sh);
@@ -265,7 +265,7 @@ void satcurve_mask(uint3 gid : SV_DispatchThreadID,
 
   const float4 pix_in = in.Areadpixel(x, y);
   const float s_in_norm = satcurve_s_in_norm(pix_in, matrix_in, gamut_lut, formula, L_white);
-  const float t = sqrt(clamp(s_in_norm, 0.f, 1.f));
+  const float t = dt_sqrt_refined(clamp(s_in_norm, 0.f, 1.f));
   out.write(int2(x, y), float4(1.0f - 0.5f * t, 1.0f - t, 1.0f - 0.5f * t, pix_in.w));
 }
 
@@ -301,7 +301,8 @@ void satcurve_prepare_perceptual_guide(uint3 gid : SV_DispatchThreadID,
   const float4 xyY = dt_D65_XYZ_to_xyY(xyz);
   const float4 JCH = xyY_to_dt_UCS_JCH(xyY, L_white);
   const float norm = max(L_white, 1e-6f);
-  out.write(int2(x, y), float4(JCH.x / norm, JCH.y * dtcl_cos(JCH.z) / norm, JCH.y * dtcl_sin(JCH.z) / norm, 0.f));
+  out.write(int2(x, y), float4(fp32_div(JCH.x, norm), fp32_div(JCH.y * dtcl_cos(JCH.z), norm),
+                               fp32_div(JCH.y * dtcl_sin(JCH.z), norm), 0.f));
 }
 
 [shader("compute")]
@@ -330,8 +331,8 @@ void satcurve_prepare_filter_confidence(uint3 gid : SV_DispatchThreadID,
       residual_energy += residual * residual;
       edge_energy += dot(delta, delta);
     }
-  residual_energy /= 9.f;
-  edge_energy /= 27.f;
+  residual_energy = fp32_div(residual_energy, 9.f);
+  edge_energy = fp32_div(edge_energy, 27.f);
   const float noisy = smoothstep(0.0005f, 0.01f, residual_energy);
   const float edge_safe = 1.f - smoothstep(0.0005f, 0.01f, edge_energy);
   confidence.write(int2(x, y), float4(noisy * edge_safe));
@@ -362,7 +363,7 @@ void satcurve_mask_from_control(uint3 gid : SV_DispatchThreadID,
   const float weight = neutral_w * noise_w;
 
   const float value = clamp(raw_value + weight * (filtered_value - raw_value), 0.f, 1.f);
-  const float t = sqrt(value);
+  const float t = dt_sqrt_refined(value);
   out.write(int2(x, y), float4(1.f - .5f * t, 1.f - t, 1.f - .5f * t, in.Areadpixel(x, y).w));
 }
 

@@ -47,7 +47,7 @@ void rawdenoise_extract(uint3 gid : SV_DispatchThreadID,
   if(x >= halfwidth || y >= halfheight) return;
   const int row = 2 * y + (c & 1);
   const int col = 2 * x + ((c & 2) >> 1);
-  fimg[y * halfwidth + x] = sqrt(max(0.0f, in.Areadsingle(col, row)));
+  fimg[y * halfwidth + x] = dt_sqrt_refined(max(0.0f, in.Areadsingle(col, row)));
 }
 
 [shader("compute")]

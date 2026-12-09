@@ -55,12 +55,12 @@ void cacorrectrgb_manifolds(uint3 gid : SV_DispatchThreadID,
   for(int kc = 0; kc <= 1; kc++)
   {
     const int c = (kc + guide + 1) % 3;
-    logdiffs[kc] = dtcl_log2(max(pin[c], 1E-6f) / pixelg);
+    logdiffs[kc] = dtcl_log2(fp32_div(max(pin[c], 1E-6f), pixelg));
   }
   const float maxlogdiff = max(abs(logdiffs[0]), abs(logdiffs[1]));
   if(maxlogdiff > CACORRECT_MAX_EV_DIFF)
   {
-    const float correction_weight = CACORRECT_MAX_EV_DIFF / maxlogdiff;
+    const float correction_weight = fp32_div(CACORRECT_MAX_EV_DIFF, maxlogdiff);
     weightl *= correction_weight;
     weighth *= correction_weight;
   }
@@ -89,11 +89,11 @@ void _normalize(const float blurred[4], inout float m[4], const int guide)
   for(int kc = 0; kc <= 1; kc++)
   {
     const int c = (kc + guide + 1) % 3;
-    m[c] = dtcl_exp2(m[c] / weight) * mg;
+    m[c] = dtcl_exp2(fp32_div(m[c], weight)) * mg;
   }
   if(weight < 0.05f)
   {
-    const float w = (weight - 0.01f) / (0.05f - 0.01f);
+    const float w = fp32_div(weight - 0.01f, 0.05f - 0.01f);
     for(int c = 0; c < 4; c++)
       m[c] = w * m[c] + (1.0f - w) * blurred[c];
   }
@@ -161,7 +161,7 @@ void cacorrectrgb_refine(uint3 gid : SV_DispatchThreadID,
     const float dist_to_good = near_low ? dist_to_ll : dist_to_hh;
     const float dist_to_bad = near_low ? dist_to_hl : dist_to_lh;
 
-    w *= 1.0f * (0.2f + dt_recip(max(dist_to_good, 0.1f))) / (0.2f + dt_recip(max(dist_to_bad, 0.1f)));
+    w *= 1.0f * fp32_div(0.2f + dt_recip(max(dist_to_good, 0.1f)), 0.2f + dt_recip(max(dist_to_bad, 0.1f)));
   }
 
   float logdiffs[2];
@@ -172,7 +172,7 @@ void cacorrectrgb_refine(uint3 gid : SV_DispatchThreadID,
   }
   const float maxlogdiff = max(abs(logdiffs[0]), abs(logdiffs[1]));
   if(maxlogdiff > CACORRECT_MAX_EV_DIFF)
-    w *= CACORRECT_MAX_EV_DIFF / maxlogdiff;
+    w *= fp32_div(CACORRECT_MAX_EV_DIFF, maxlogdiff);
 
   float m[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
   for(int kc = 0; kc <= 1; kc++)
@@ -219,11 +219,11 @@ void cacorrectrgb_apply(uint3 gid : SV_DispatchThreadID,
   const float pixelg = max(pin[guide], 0.0f);
   const float log_pixg = dtcl_log2(min(max(pixelg, low_guide), high_guide));
 
-  float weight_low = abs(log_high - log_pixg) / max(dist_low_high, 1E-6f);
+  float weight_low = fp32_div(abs(log_high - log_pixg), max(dist_low_high, 1E-6f));
   const float threshold_dist_low_high = 0.25f;
   if(dist_low_high < threshold_dist_low_high)
   {
-    const float weight = dist_low_high / threshold_dist_low_high;
+    const float weight = fp32_div(dist_low_high, threshold_dist_low_high);
     weight_low = weight_low * weight + 0.5f * (1.0f - weight);
   }
   const float weight_high = max(1.0f - weight_low, 0.0f);
@@ -233,8 +233,8 @@ void cacorrectrgb_apply(uint3 gid : SV_DispatchThreadID,
   {
     const int c = (guide + kc + 1) % 3;
     const float pixelc = max(pin[c], 0.0f);
-    const float ratio_high_manifolds = high[c] / high_guide;
-    const float ratio_low_manifolds = low[c] / low_guide;
+    const float ratio_high_manifolds = fp32_div(high[c], high_guide);
+    const float ratio_low_manifolds = fp32_div(low[c], low_guide);
     const float ratio = dtcl_pow(ratio_low_manifolds, weight_low) * dtcl_pow(ratio_high_manifolds, weight_high);
     const float outp = pixelg * ratio;
     o[c] = mode == 1 ? min(outp, pixelc) : mode == 2 ? max(outp, pixelc) : outp;

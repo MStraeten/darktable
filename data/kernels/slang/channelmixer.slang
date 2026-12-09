@@ -32,6 +32,9 @@ static const int DT_ADAPTATION_FULL_BRADFORD   = 2;
 static const int DT_ADAPTATION_XYZ             = 3;
 static const int DT_ADAPTATION_RGB             = 4;
 
+static const float CM_FLT_MAX = 3.402823466e+38f;
+
+
 
 float sqf(float x)
 {
@@ -40,7 +43,14 @@ float sqf(float x)
 
 float euclidean_norm(float4 input)
 {
-  return max(dtcl_sqrt(sqf(input.x) + sqf(input.y) + sqf(input.z)), NORM_MIN);
+  return max(dt_sqrt_refined(sqf(input.x) + sqf(input.y) + sqf(input.z)), NORM_MIN);
+}
+
+// x * y + ... over the first three channels, summed left to right as
+// scalar_product() on the CPU
+float _scalar_product(float4 a, float4 b)
+{
+  return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 float4 gamut_mapping(float4 input, float compression, int clip)
@@ -64,7 +74,10 @@ float4 gamut_mapping(float4 input, float compression, int clip)
   const float Delta = Y * (sqf(delta.x) + sqf(delta.y));
 
   // Compress chromaticity (move toward white point)
-  const float correction = (compression == 0.0f) ? 0.f : dtcl_pow(Delta, compression);
+  // compression 1 is the default and must not go through pow()
+  const float correction = (compression == 0.0f) ? 0.f
+                         : (compression == 1.0f) ? Delta
+                         : dtcl_pow(Delta, compression);
 
   // Ensure the correction does not bring our uyY vector the other side of D50
   // that would switch to the opposite color, so we clip at D50
@@ -95,82 +108,84 @@ float4 gamut_mapping(float4 input, float compression, int clip)
 
 float4 luma_chroma(float4 input, float4 saturation, float4 lightness, int version)
 {
-  float4 output;
+  float4 output = input;
 
   // Compute euclidean norm
   float norm = euclidean_norm(input);
-  const float avg = max((input.x + input.y + input.z) / 3.0f, NORM_MIN);
+  const float avg = max((input.x + input.y + input.z) * DT_ONE_THIRD, NORM_MIN);
 
   if(norm > 0.f && avg > 0.f)
   {
     // Compute flat lightness adjustment
-    const float mix = dot(input, lightness);
+    const float mix = _scalar_product(input, lightness);
 
     // Compensate the norm to get color ratios (R, G, B) = (1, 1, 1) for grey (colorless) pixels.
     if(version == CHANNELMIXERRGB_V_3) norm *= INVERSE_SQRT_3;
 
     // Ratios
-    // WARNING : dot product below uses all 4 channels, you need to make sure
-    // input.w != NaN since saturation.w = 0.f
-    output = input / norm;
+    output.x = fp32_div(input.x, norm);
+    output.y = fp32_div(input.y, norm);
+    output.z = fp32_div(input.z, norm);
 
     // Compute ratios and a flat colorfulness adjustment for the whole pixel
     float coeff_ratio = 0.f;
 
     if(version == CHANNELMIXERRGB_V_1)
-      coeff_ratio = dot((1.f - output) * (1.f - output), saturation);
+    {
+      coeff_ratio += sqf(1.0f - output.x) * saturation.x;
+      coeff_ratio += sqf(1.0f - output.y) * saturation.y;
+      coeff_ratio += sqf(1.0f - output.z) * saturation.z;
+    }
     else
-      coeff_ratio = dot(output, saturation) / 3.f;
+      coeff_ratio = _scalar_product(output, saturation) * DT_ONE_THIRD;
 
     // Adjust the RGB ratios with the pixel correction
 
     // if the ratio was already invalid (negative), we accept the result to be invalid too
     // otherwise bright saturated blues end up solid black
-    const float4 min_ratio = select(output < 0.0f, output, float4(0.0f));
-    output = max(dt_mix4(output, float4(1.0f), coeff_ratio), min_ratio);
+    output.x = max(dt_mix(output.x, 1.0f, coeff_ratio), (output.x < 0.0f) ? output.x : 0.0f);
+    output.y = max(dt_mix(output.y, 1.0f, coeff_ratio), (output.y < 0.0f) ? output.y : 0.0f);
+    output.z = max(dt_mix(output.z, 1.0f, coeff_ratio), (output.z < 0.0f) ? output.z : 0.0f);
 
     // The above interpolation between original pixel ratios and (1, 1, 1) might change the norm of the
     // ratios. Compensate for that.
-    if(version == CHANNELMIXERRGB_V_3) norm /= euclidean_norm(output) * INVERSE_SQRT_3;
+    if(version == CHANNELMIXERRGB_V_3) norm = fp32_div(norm, euclidean_norm(output) * INVERSE_SQRT_3);
 
     // Apply colorfulness adjustment channel-wise and repack with lightness to get LMS back
-    norm *= max(1.f + mix / avg, 0.f);
-    output *= norm;
-  }
-  else
-  {
-    // we have black, 0 stays 0, no luminance = no color
-    output = input;
+    norm *= max(1.f + fp32_div(mix, avg), 0.f);
+    output.x *= norm;
+    output.y *= norm;
+    output.z *= norm;
   }
 
   return output;
 }
 
-float4 convert_any_LMS_to_XYZ(float4 LMS, int kind, StructuredBuffer<float> RGB_to_XYZ)
+// rows of three times v, summed left to right as
+// dt_apply_transposed_color_matrix() on the CPU
+float4 _rows_product(float4 v, float4 r0, float4 r1, float4 r2)
 {
-  switch(kind)
-  {
-    case DT_ADAPTATION_FULL_BRADFORD:
-    case DT_ADAPTATION_LINEAR_BRADFORD:
-      return convert_bradford_LMS_to_XYZ(LMS);
-    case DT_ADAPTATION_CAT16:
-      return convert_CAT16_LMS_to_XYZ(LMS);
-    case DT_ADAPTATION_XYZ:
-      return LMS;
-    default:
-      return matrix_product_float4(LMS, RGB_to_XYZ);
-  }
+  return float4(r0.x * v.x + r0.y * v.y + r0.z * v.z,
+                r1.x * v.x + r1.y * v.y + r1.z * v.z,
+                r2.x * v.x + r2.y * v.y + r2.z * v.z,
+                0.0f);
 }
 
-float4 convert_XYZ_to_any_LMS(float4 XYZ, int kind, StructuredBuffer<float> XYZ_to_RGB)
+// convert_any_XYZ_to_LMS() of chromatic_adaptation.h, pipeline RGB for
+// DT_ADAPTATION_RGB
+float4 _XYZ_to_LMS(float4 XYZ, int kind, StructuredBuffer<float> XYZ_to_RGB)
 {
   switch(kind)
   {
     case DT_ADAPTATION_FULL_BRADFORD:
     case DT_ADAPTATION_LINEAR_BRADFORD:
-      return convert_XYZ_to_bradford_LMS(XYZ);
+      return _rows_product(XYZ, float4( 0.8951f,  0.2664f, -0.1614f, 0.f),
+                                float4(-0.7502f,  1.7135f,  0.0367f, 0.f),
+                                float4( 0.0389f, -0.0685f,  1.0296f, 0.f));
     case DT_ADAPTATION_CAT16:
-      return convert_XYZ_to_CAT16_LMS(XYZ);
+      return _rows_product(XYZ, float4( 0.401288f, 0.650173f, -0.051461f, 0.f),
+                                float4(-0.250268f, 1.204414f,  0.045854f, 0.f),
+                                float4(-0.002079f, 0.048952f,  0.953127f, 0.f));
     case DT_ADAPTATION_XYZ:
       return XYZ;
     default:
@@ -178,130 +193,115 @@ float4 convert_XYZ_to_any_LMS(float4 XYZ, int kind, StructuredBuffer<float> XYZ_
   }
 }
 
-void downscale_vector(inout float4 vector, float scaling)
-{
-  const bool valid = (scaling > NORM_MIN) && !isnan(scaling);
-  vector /= valid ? (scaling + NORM_MIN) : NORM_MIN;
-}
-
-void upscale_vector(inout float4 vector, float scaling)
-{
-  const bool valid = (scaling > NORM_MIN) && !isnan(scaling);
-  vector *= valid ? (scaling + NORM_MIN) : NORM_MIN;
-}
-
-float4 chroma_adapt_bradford(float4 RGB, StructuredBuffer<float> RGB_to_XYZ, StructuredBuffer<float> MIX,
-                             float4 illuminant, float p, int full)
-{
-  // Convert from RGB to XYZ
-  const float4 XYZ = matrix_product_float4(RGB, RGB_to_XYZ);
-  const float Y = XYZ.y;
-
-  // Convert to LMS
-  float4 LMS = convert_XYZ_to_bradford_LMS(XYZ);
-
-  // Do white balance
-  downscale_vector(LMS, Y);
-  bradford_adapt_D50(LMS, illuminant, p, full);
-  upscale_vector(LMS, Y);
-
-  // Compute the 3D mix - this is a rotation + homothety of the vector base
-  const float4 LMS_mixed = matrix_product_float4(LMS, MIX);
-
-  return convert_bradford_LMS_to_XYZ(LMS_mixed);
-}
-
-float4 chroma_adapt_CAT16(float4 RGB, StructuredBuffer<float> RGB_to_XYZ, StructuredBuffer<float> MIX,
-                          float4 illuminant, float p, int full)
-{
-  // Convert from RGB to XYZ
-  const float4 XYZ = matrix_product_float4(RGB, RGB_to_XYZ);
-  const float Y = XYZ.y;
-
-  // Convert to LMS
-  float4 LMS = convert_XYZ_to_CAT16_LMS(XYZ);
-
-  // Do white balance
-  downscale_vector(LMS, Y);
-  CAT16_adapt_D50(LMS, illuminant, p, full); // force full-adaptation
-  upscale_vector(LMS, Y);
-
-  // Compute the 3D mix - this is a rotation + homothety of the vector base
-  const float4 LMS_mixed = matrix_product_float4(LMS, MIX);
-
-  return convert_CAT16_LMS_to_XYZ(LMS_mixed);
-}
-
-float4 chroma_adapt_XYZ(float4 RGB, StructuredBuffer<float> RGB_to_XYZ, StructuredBuffer<float> MIX,
-                        float4 illuminant)
-{
-  // Convert from RGB to XYZ
-  float4 XYZ_mixed = matrix_product_float4(RGB, RGB_to_XYZ);
-  const float Y = XYZ_mixed.y;
-
-  // Do white balance in XYZ
-  downscale_vector(XYZ_mixed, Y);
-  XYZ_adapt_D50(XYZ_mixed, illuminant);
-  upscale_vector(XYZ_mixed, Y);
-
-  // Compute the 3D mix in XYZ - this is a rotation + homothety of the vector base
-  return matrix_product_float4(XYZ_mixed, MIX);
-}
-
-float4 chroma_adapt_RGB(float4 RGB, StructuredBuffer<float> RGB_to_XYZ, StructuredBuffer<float> MIX)
-{
-  // No white balance.
-
-  // Compute the 3D mix in RGB - this is a rotation + homothety of the vector base
-  float4 RGB_mixed = matrix_product_float4(RGB, MIX);
-
-  // Convert from RGB to XYZ
-  return matrix_product_float4(RGB_mixed, RGB_to_XYZ);
-}
-
-float4 chroma_adapt(float4 RGB, int kind, StructuredBuffer<float> RGB_to_XYZ, StructuredBuffer<float> MIX,
-                    float4 illuminant, float p)
+// convert_any_LMS_to_XYZ() of chromatic_adaptation.h, pipeline RGB for
+// DT_ADAPTATION_RGB
+float4 _LMS_to_XYZ(float4 LMS, int kind, StructuredBuffer<float> RGB_to_XYZ)
 {
   switch(kind)
   {
     case DT_ADAPTATION_FULL_BRADFORD:
-      return chroma_adapt_bradford(RGB, RGB_to_XYZ, MIX, illuminant, p, 1);
     case DT_ADAPTATION_LINEAR_BRADFORD:
-      return chroma_adapt_bradford(RGB, RGB_to_XYZ, MIX, illuminant, p, 0);
+      return _rows_product(LMS, float4( 0.9870f, -0.1471f,  0.1600f, 0.f),
+                                float4( 0.4323f,  0.5184f,  0.0493f, 0.f),
+                                float4(-0.0085f,  0.0400f,  0.9685f, 0.f));
     case DT_ADAPTATION_CAT16:
-      return chroma_adapt_CAT16(RGB, RGB_to_XYZ, MIX, illuminant, 1.f, 0);
+      return _rows_product(LMS, float4( 1.862068f, -1.011255f,  0.149187f, 0.f),
+                                float4( 0.38752f ,  0.621447f, -0.008974f, 0.f),
+                                float4(-0.015841f, -0.034123f,  1.049964f, 0.f));
     case DT_ADAPTATION_XYZ:
-      return chroma_adapt_XYZ(RGB, RGB_to_XYZ, MIX, illuminant);
+      return LMS;
     default:
-      return chroma_adapt_RGB(RGB, RGB_to_XYZ, MIX);
+      return matrix_product_float4(LMS, RGB_to_XYZ);
   }
 }
 
-// The OpenCL source duplicates one kernel per adaptation, with switch macros,
-// to take the switches out of the pixel loop. Here each entry point passes
-// a constant kind, and the compiler drops the other branches.
-float4 _channelmixerrgb(int kind, float4 pix_in, StructuredBuffer<float> RGB_to_XYZ,
-                        StructuredBuffer<float> XYZ_to_RGB, StructuredBuffer<float> MIX,
-                        float4 illuminant, float4 saturation, float4 lightness, float4 grey,
-                        float p, float gamut, int clip, int apply_grey, int version)
+// downscale_vector() and upscale_vector() of common/math.h
+float4 _downscale(float4 v, float scaling)
 {
-  float4 XYZ, LMS;
-  float4 RGB = pix_in;
-  RGB.w = 0.f;
+  const float d = (scaling > NORM_MIN) ? scaling + NORM_MIN : NORM_MIN;
+  return float4(fp32_div(v.x, d), fp32_div(v.y, d), fp32_div(v.z, d), v.w);
+}
 
-  if(clip != 0) RGB = max(RGB, float4(0.f));
+float4 _upscale(float4 v, float scaling)
+{
+  const float m = (scaling > NORM_MIN) ? scaling + NORM_MIN : NORM_MIN;
+  return float4(v.x * m, v.y * m, v.z * m, v.w);
+}
+
+// bradford_adapt_D50(), CAT16_adapt_D50() with full adaptation and
+// XYZ_adapt_D50() of chromatic_adaptation.h
+float4 _bradford_adapt(float4 lms, float4 illuminant, float p, int full)
+{
+  const float4 D50 = { 0.996078f, 1.020646f, 0.818155f, 0.f };
+  float4 temp = { fp32_div(lms.x, illuminant.x), fp32_div(lms.y, illuminant.y),
+                  fp32_div(lms.z, illuminant.z), 0.f };
+  if(full != 0) temp.z = (temp.z > 0.f) ? dtcl_pow(temp.z, p) : temp.z;
+  return float4(D50.x * temp.x, D50.y * temp.y, D50.z * temp.z, 0.f);
+}
+
+float4 _CAT16_adapt(float4 lms, float4 illuminant)
+{
+  const float4 D50 = { 0.994535f, 1.000997f, 0.833036f, 0.f };
+  return float4(fp32_div(lms.x * D50.x, illuminant.x), fp32_div(lms.y * D50.y, illuminant.y),
+                fp32_div(lms.z * D50.z, illuminant.z), 0.f);
+}
+
+float4 _XYZ_adapt(float4 lms, float4 illuminant)
+{
+  const float4 D50 = { 0.9642119944211994f, 1.0f, 0.8251882845188288f, 0.f };
+  return float4(fp32_div(lms.x * D50.x, illuminant.x), fp32_div(lms.y * D50.y, illuminant.y),
+                fp32_div(lms.z * D50.z, illuminant.z), 0.f);
+}
+
+// one pixel of _loop_switch() in channelmixerrgb.c, operation for operation.
+// RGB_to_LMS and MIX_to_XYZ come from _adaptation_matrices(). The OpenCL
+// source duplicates one kernel per adaptation with a macro; here each entry
+// point passes a constant kind, and the compiler drops the other branches.
+float4 _channelmixerrgb(int kind, float4 pix_in, StructuredBuffer<float> RGB_to_XYZ,
+                        StructuredBuffer<float> XYZ_to_RGB, StructuredBuffer<float> RGB_to_LMS,
+                        StructuredBuffer<float> MIX_to_XYZ, float4 illuminant, float4 saturation,
+                        float4 lightness, float4 grey, float p, float gamut, int clip, int apply_grey,
+                        int version)
+{
+  const float4 RGB = max(pix_in, float4(clip != 0 ? 0.0f : -CM_FLT_MAX));
 
   /* WE START IN PIPELINE RGB */
-  XYZ = chroma_adapt(RGB, kind, RGB_to_XYZ, MIX, illuminant, p);
+  float4 LMS;
+  switch(kind)
+  {
+    case DT_ADAPTATION_FULL_BRADFORD:
+    {
+      const float4 XYZ = matrix_product_float4(RGB, RGB_to_XYZ);
+      const float Y = XYZ.y;
+      LMS = _XYZ_to_LMS(XYZ, kind, XYZ_to_RGB);
+      LMS = _upscale(_bradford_adapt(_downscale(LMS, Y), illuminant, p, 1), Y);
+      break;
+    }
+    case DT_ADAPTATION_LINEAR_BRADFORD:
+      LMS = _bradford_adapt(matrix_product_float4(RGB, RGB_to_LMS), illuminant, p, 0);
+      break;
+    case DT_ADAPTATION_CAT16:
+      LMS = _CAT16_adapt(matrix_product_float4(RGB, RGB_to_LMS), illuminant);
+      break;
+    case DT_ADAPTATION_XYZ:
+      LMS = _XYZ_adapt(matrix_product_float4(RGB, RGB_to_XYZ), illuminant);
+      break;
+    default:
+      LMS = RGB;
+      break;
+  }
 
-  /* FROM HERE WE ARE MANDATORILY IN XYZ - DATA IS IN temp_one */
+  // Compute the 3D mix - this is a rotation + homothety of the vector base
+  float4 XYZ = matrix_product_float4(LMS, MIX_to_XYZ);
+
+  /* FROM HERE WE ARE MANDATORILY IN XYZ */
 
   // Gamut mapping happens in XYZ space no matter what
   if(clip != 0) XYZ = max(XYZ, float4(0.0f));
   XYZ = gamut_mapping(XYZ, gamut, clip);
 
   // convert to LMS, XYZ or pipeline RGB
-  LMS = convert_XYZ_to_any_LMS(XYZ, kind, XYZ_to_RGB);
+  LMS = _XYZ_to_LMS(XYZ, kind, XYZ_to_RGB);
 
   /* FROM HERE WE ARE IN LMS, XYZ OR PIPELINE RGB depending on user param */
 
@@ -314,19 +314,17 @@ float4 _channelmixerrgb(int kind, float4 pix_in, StructuredBuffer<float> RGB_to_
   // Clip in LMS
   if(clip != 0) LMS = max(LMS, float4(0.0f));
 
-  // Save
+  float4 out;
   if(apply_grey != 0)
   {
     // Turn LMS, XYZ or pipeline RGB into monochrome
-    const float grey_mix = max(dot(LMS, grey), 0.0f);
-
-    RGB.xyz = grey_mix;
-    RGB.w = pix_in.w; // alpha mask
+    const float grey_mix = max(_scalar_product(LMS, grey), 0.0f);
+    out = float4(grey_mix, grey_mix, grey_mix, 0.0f);
   }
   else
   {
     // Convert back to XYZ
-    XYZ = convert_any_LMS_to_XYZ(LMS, kind, RGB_to_XYZ);
+    XYZ = _LMS_to_XYZ(LMS, kind, RGB_to_XYZ);
 
     /* FROM HERE WE ARE MANDATORILY IN XYZ */
 
@@ -334,13 +332,12 @@ float4 _channelmixerrgb(int kind, float4 pix_in, StructuredBuffer<float> RGB_to_
     if(clip != 0) XYZ = max(XYZ, float4(0.0f));
 
     // Convert back to RGB
-    RGB = matrix_product_float4(XYZ, XYZ_to_RGB);
+    out = matrix_product_float4(XYZ, XYZ_to_RGB);
 
-    if(clip != 0) RGB = max(RGB, float4(0.f));
-    RGB.w = pix_in.w;
+    if(clip != 0) out = max(out, float4(0.f));
   }
-
-  return RGB;
+  out.w = pix_in.w; // alpha mask
+  return out;
 }
 
 #define CHANNELMIXERRGB_KERNEL(name, kind)                                                             \
@@ -349,16 +346,17 @@ float4 _channelmixerrgb(int kind, float4 pix_in, StructuredBuffer<float> RGB_to_
   void name(uint3 gid : SV_DispatchThreadID,                                                           \
             uniform ImageIn in, uniform ImageOut out, uniform int width, uniform int height,           \
             uniform StructuredBuffer<float> RGB_to_XYZ, uniform StructuredBuffer<float> XYZ_to_RGB,    \
-            uniform StructuredBuffer<float> MIX, uniform float4 illuminant, uniform float4 saturation, \
-            uniform float4 lightness, uniform float4 grey, uniform float p, uniform float gamut,       \
-            uniform int clip, uniform int apply_grey, uniform int version)                             \
+            uniform StructuredBuffer<float> RGB_to_LMS, uniform StructuredBuffer<float> MIX_to_XYZ,    \
+            uniform float4 illuminant, uniform float4 saturation, uniform float4 lightness,            \
+            uniform float4 grey, uniform float p, uniform float gamut, uniform int clip,               \
+            uniform int apply_grey, uniform int version)                                               \
   {                                                                                                    \
     const int x = gid.x;                                                                               \
     const int y = gid.y;                                                                               \
     if(x >= width || y >= height) return;                                                              \
-    out.write(int2(x, y), _channelmixerrgb(kind, in.readA(int2(x, y)), RGB_to_XYZ, XYZ_to_RGB, MIX,    \
-                                           illuminant, saturation, lightness, grey, p, gamut, clip,    \
-                                           apply_grey, version));                                      \
+    out.write(int2(x, y), _channelmixerrgb(kind, in.readA(int2(x, y)), RGB_to_XYZ, XYZ_to_RGB,          \
+                                           RGB_to_LMS, MIX_to_XYZ, illuminant, saturation, lightness, \
+                                           grey, p, gamut, clip, apply_grey, version));                \
   }
 
 CHANNELMIXERRGB_KERNEL(channelmixerrgb_CAT16, DT_ADAPTATION_CAT16)

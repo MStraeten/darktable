@@ -102,16 +102,20 @@ public float4 lab_f_inv(float4 x)
 {
   const float4 epsilon = 0.20689655172413796f; // cbrtf(216.0f/24389.0f)
   const float4 kappa   = 24389.0f / 27.0f;
-  return select(x > epsilon, x*x*x, (float4(116.0f) * x - float4(16.0f))/kappa);
+  // fp32_div_4() for the CPU's correctly rounded division by kappa, as in
+  // lab_f_inv() of ../colorspace.h
+  return select(x > epsilon, x*x*x, fp32_div_4(float4(116.0f) * x - float4(16.0f), kappa));
 }
 
 public float4 Lab_to_XYZ(float4 Lab)
 {
   const float4 d50 = float4(0.9642f, 1.0f, 0.8249f, 0.0f);
   float4 f = float4(0.0f);
-  f.y = (Lab.x + 16.0f)/116.0f;
-  f.x = Lab.y/500.0f + f.y;
-  f.z = f.y - Lab.z/200.0f;
+  // the operations of dt_Lab_to_XYZ() on the CPU: products with the
+  // reciprocal coefficients, then f.y added to f.x and f.z
+  f.y = (Lab.x + 16.0f) * (1.0f / 116.0f);
+  f.x = Lab.y * (1.0f / 500.0f) + f.y;
+  f.z = Lab.z * (-1.0f / 200.0f) + f.y;
   return d50 * lab_f_inv(f);
 }
 
@@ -597,7 +601,7 @@ public float4 Yrg_to_LMS(float4 Yrg)
 
   // denormalize to LMS
   const float denom = (0.68990272f * lms.x + 0.34832189f * lms.y);
-  const float a = (denom == 0.f) ? 0.f : Y / denom;
+  const float a = (denom == 0.f) ? 0.f : fp32_div(Y, denom);
   return lms * a;
 }
 
@@ -610,8 +614,8 @@ public float4 Yrg_to_Ych(float4 Yrg)
   const float r = Yrg.y - 0.21902143f;
   const float g = Yrg.z - 0.54371398f;
   const float c = dt_fast_hypot(g, r);
-  const float cos_h = c != 0.f ? r / c : 1.f;
-  const float sin_h = c != 0.f ? g / c : 0.f;
+  const float cos_h = c != 0.f ? fp32_div(r, c) : 1.f;
+  const float sin_h = c != 0.f ? fp32_div(g, c) : 0.f;
   return float4(Y, c, cos_h, sin_h);
 }
 
@@ -664,15 +668,15 @@ public float4 gamut_check_Yrg(float4 Ych)
 
   if(Yrg.y < 0.f)
   {
-    max_c = min(-D65_r / cos_h, max_c);
+    max_c = min(fp32_div(-D65_r, cos_h), max_c);
   }
   if(Yrg.z < 0.f)
   {
-    max_c = min(-D65_g / sin_h, max_c);
+    max_c = min(fp32_div(-D65_g, sin_h), max_c);
   }
   if(Yrg.y + Yrg.z > 1.f)
   {
-    max_c = min((1.f - D65_r - D65_g) / (cos_h + sin_h), max_c);
+    max_c = min(fp32_div(1.f - D65_r - D65_g, cos_h + sin_h), max_c);
   }
 
   // overwrite chroma with the sanitized value

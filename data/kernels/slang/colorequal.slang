@@ -280,7 +280,7 @@ void sample_input(uint3 gid : SV_DispatchThreadID,
   const float dmin = min(pix_in.x, min(pix_in.y, pix_in.z));
   const float dmax = max(pix_in.x, max(pix_in.y, pix_in.z));
   const float delta = dmax - dmin;
-  saturation[k] = (dmax > NORM_MIN && delta > NORM_MIN) ? delta / dmax : 0.0f;
+  saturation[k] = (dmax > NORM_MIN && delta > NORM_MIN) ? fp32_div(delta, dmax) : 0.0f;
 
   const float4 XYZ_D65 = _matrix_dot(pix_in, mat);
   const float4 xyY = dt_D65_XYZ_to_xyY(XYZ_D65);

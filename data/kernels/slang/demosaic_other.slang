@@ -90,6 +90,6 @@ void clip_and_zoom_demosaic_passthrough_monochrome(uint3 gid : SV_DispatchThread
       color += yfilter * xfilter * float4(px, px, px, 0.0f);
       weight += yfilter * xfilter;
     }
-  color = (weight > 0.0f) ? color / weight : float4(0.0f);
+  color = (weight > 0.0f) ? fp32_div_4(color, float4(weight)) : float4(0.0f);
   out.write(int2(x, y), color);
 }

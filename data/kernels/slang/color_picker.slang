@@ -139,7 +139,7 @@ float4 _jzczhz(float4 rgb, ProfileInfo info, ImageIn lut)
                             0.0f);
   const float4 JzAzBz = XYZ_to_JzAzBz(D65);
   const float h = dt_atan2(JzAzBz.z, JzAzBz.y) / DT_2PI_F;
-  return float4(JzAzBz.x, sqrt(JzAzBz.y * JzAzBz.y + JzAzBz.z * JzAzBz.z), h >= 0.0f ? h : 1.0f + h, 0.0f);
+  return float4(JzAzBz.x, dt_fast_hypot(JzAzBz.y, JzAzBz.z), h >= 0.0f ? h : 1.0f + h, 0.0f);
 }
 
 [shader("compute")]
