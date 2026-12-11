@@ -2726,10 +2726,15 @@ gboolean process_slang(dt_iop_module_t *self,
       break;
   }
 
+  dt_colormatrix_t RGB_to_LMS = { { 0.0f, 0.0f, 0.0f, 0.0f } };
+  dt_colormatrix_t MIX_to_XYZ = { { 0.0f, 0.0f, 0.0f, 0.0f } };
+  _adaptation_matrices(d->adaptation, work_profile->matrix_in, d->MIX, RGB_to_LMS, MIX_to_XYZ);
+
   return !dt_slang_gpu_run_2d_args("channelmixer", kernel, width, height,
     SLIMG_DEV(dev_in), SLIMG_DEV(dev_out), SLARG(width), SLARG(height),
     SLBUF(work_profile->matrix_in, 12 * sizeof(float)), SLBUF(work_profile->matrix_out, 12 * sizeof(float)),
-    SLBUF(d->MIX, 12 * sizeof(float)), SLARG(illuminant), SLARG(d->saturation),
+    SLBUF(RGB_to_LMS, 12 * sizeof(float)), SLBUF(MIX_to_XYZ, 12 * sizeof(float)),
+    SLARG(illuminant), SLARG(d->saturation),
     SLARG(d->lightness), SLARG(d->grey), SLARG(d->p), SLARG(d->gamut), SLARG(d->clip),
     SLARG(d->apply_grey), SLARG(d->version));
 }

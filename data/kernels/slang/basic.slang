@@ -1525,11 +1525,11 @@ float interpolation_compute_single(ImageIn in, const int itor_mode, const int it
   float kernelh[MAX_KERNEL_REQ];
   float kernelv[MAX_KERNEL_REQ];
 
-  int ix = int(x);
-  int iy = int(y);
+  int ix = int(floor(x));
+  int iy = int(floor(y));
 
   float s = 0.0f;
-  if(ix >= 0 && iy >= 0 && ix < width && iy < height)
+  if(ix >= -1 && iy >= -1 && ix < width && iy < height)
   {
     const float normh = compute_upsampling_taps(itor_mode, itor_width, kernelh, x);
     const float normv = compute_upsampling_taps(itor_mode, itor_width, kernelv, y);
@@ -2312,12 +2312,12 @@ void tonecurve(uint3 gid : SV_DispatchThreadID,
 // ---------------------------------------------------------------------------
 // ashift
 
-// ashift_bilinear, _bicubic, _lanczos2 and _lanczos3 in ../basic.cl: kwidth
-// 0 is bilinear, otherwise lanczos selects the filter, 0 for bicubic
+// ashift_bilinear, _bicubic, _lanczos2 and _lanczos3 in ../basic.cl: itor_mode
+// is the dt_interpolation_type, itor_width the interpolator's half width
 void _ashift(const uint3 gid, ImageIn in, ImageOut out, const int width, const int height,
              const int iwidth, const int iheight, const int2 roi_in, const int2 roi_out,
              const float in_scale, const float out_scale, const float2 clip,
-             StructuredBuffer<float> homograph, const int kwidth, const int lanczos)
+             StructuredBuffer<float> homograph, const int itor_mode, const int itor_width)
 {
   const int x = gid.x;
   const int y = gid.y;
@@ -2347,56 +2347,7 @@ void _ashift(const uint3 gid, ImageIn in, ImageOut out, const int width, const i
   pin[1] *= in_scale;
   pin[0] -= roi_in.x;
   pin[1] -= roi_in.y;
-  const float rx = pin[0];
-  const float ry = pin[1];
-
-  float4 pixel = float4(0.0f);
-  if(kwidth == 0)
-  {
-    // done by hand, as hardware bilinear interpolation can't mirror
-    if(rx >= -1.0f && ry >= -1.0f && rx < float(iwidth) && ry < float(iheight))
-    {
-      const float fx = floor(rx);
-      const float fy = floor(ry);
-      const float dx = rx - fx;
-      const float dy = ry - fy;
-
-      const int x0 = clip_mirror(int(fx), iwidth - 1);
-      const int x1 = clip_mirror(int(fx) + 1, iwidth - 1);
-      const int y0 = clip_mirror(int(fy), iheight - 1);
-      const int y1 = clip_mirror(int(fy) + 1, iheight - 1);
-
-      pixel = (1.0f - dy) * ((1.0f - dx) * in.Areadpixel(x0, y0) + dx * in.Areadpixel(x1, y0))
-              + dy * ((1.0f - dx) * in.Areadpixel(x0, y1) + dx * in.Areadpixel(x1, y1));
-    }
-  }
-  else
-  {
-    const int tx = int(floor(rx));
-    const int ty = int(floor(ry));
-
-    float weight = 0.0f;
-    for(int jj = 1 - kwidth; jj <= kwidth; jj++)
-      for(int ii = 1 - kwidth; ii <= kwidth; ii++)
-      {
-        const int i = tx + ii;
-        const int j = ty + jj;
-
-        const float wx = lanczos != 0 ? interpolation_func_lanczos(float(lanczos), float(i) - rx)
-                                      : interpolation_func_bicubic(float(i) - rx);
-        const float wy = lanczos != 0 ? interpolation_func_lanczos(float(lanczos), float(j) - ry)
-                                      : interpolation_func_bicubic(float(j) - ry);
-        const float w = wx * wy;
-
-        pixel += in.Areadpixel(clip_mirror(i, iwidth - 1), clip_mirror(j, iheight - 1)) * w;
-        weight += w;
-      }
-
-    // as ashift_bicubic in ../basic.cl, only the lanczos weights are normalized
-    if(lanczos != 0) pixel *= dt_recip(weight);
-    pixel = (tx >= -1 && ty >= -1 && tx < iwidth && ty < iheight) ? pixel : float4(0.0f);
-  }
-  out.write(int2(x, y), pixel);
+  out.write(int2(x, y), interpolation_pixel4(in, pin[0], pin[1], iwidth, iheight, itor_mode, itor_width));
 }
 
 [shader("compute")]
@@ -2408,7 +2359,7 @@ void ashift_bilinear(uint3 gid : SV_DispatchThreadID,
                      uniform StructuredBuffer<float> homograph)
 {
   _ashift(gid, in, out, width, height, iwidth, iheight, roi_in, roi_out, in_scale, out_scale, clip,
-          homograph, 0, 0);
+          homograph, 0, 1);
 }
 
 [shader("compute")]
@@ -2420,7 +2371,7 @@ void ashift_bicubic(uint3 gid : SV_DispatchThreadID,
                     uniform StructuredBuffer<float> homograph)
 {
   _ashift(gid, in, out, width, height, iwidth, iheight, roi_in, roi_out, in_scale, out_scale, clip,
-          homograph, 2, 0);
+          homograph, 1, 2);
 }
 
 [shader("compute")]

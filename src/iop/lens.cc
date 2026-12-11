@@ -3574,6 +3574,7 @@ static int _process_slang_lf(dt_iop_module_t *self,
     default:
       return 1;
   }
+  const int show_mask = (piece->pipe->mask_display & DT_DEV_PIXELPIPE_DISPLAY_MASK) != 0;
 
   int err = 1;
   int modflags;
@@ -3606,7 +3607,7 @@ static int _process_slang_lf(dt_iop_module_t *self,
                                      SLIMG_DEV(dev_in), SLIMG_DEV(dev_tmp), SLARG(owidth), SLARG(oheight),
                                      SLARG(iwidth), SLARG(iheight), SLARG(roi_in_x), SLARG(roi_in_y),
                                      SLBUF(grids->coords.data, coords_size), SLARG(do_nan_checks),
-                                     SLARG(coord_step), SLARG(coord_gwidth));
+                                     SLARG(coord_step), SLARG(coord_gwidth), SLARG(show_mask));
     else
       err = _slang_copy(dev_in, dev_tmp, owidth, oheight);
     if(err) goto error;
@@ -3633,7 +3634,7 @@ static int _process_slang_lf(dt_iop_module_t *self,
                                      SLIMG_DEV(dev_tmp), SLIMG_DEV(dev_out), SLARG(owidth), SLARG(oheight),
                                      SLARG(iwidth), SLARG(iheight), SLARG(roi_in_x), SLARG(roi_in_y),
                                      SLBUF(grids->coords.data, coords_size), SLARG(do_nan_checks),
-                                     SLARG(coord_step), SLARG(coord_gwidth));
+                                     SLARG(coord_step), SLARG(coord_gwidth), SLARG(show_mask));
     else
       err = _slang_copy(dev_tmp, dev_out, owidth, oheight);
   }
@@ -3791,6 +3792,8 @@ static int _distort_mask_slang_lf(dt_iop_module_t *self,
     default:
       return 1;
   }
+  // the mask is in the first channel, so alpha needs no sample
+  const int show_mask = 0;
 
   const float orig_w = roi_in->scale * piece->buf_in.width;
   const float orig_h = roi_in->scale * piece->buf_in.height;
@@ -3823,7 +3826,7 @@ static int _distort_mask_slang_lf(dt_iop_module_t *self,
                                    SLIMG_DEV(dev_in), SLIMG_DEV(dev_out), SLARG(owidth), SLARG(oheight),
                                    SLARG(iwidth), SLARG(iheight), SLARG(roi_in_x), SLARG(roi_in_y),
                                    SLBUF(grid.data, coords_size), SLARG(do_nan_checks),
-                                   SLARG(coord_step), SLARG(coord_gwidth));
+                                   SLARG(coord_step), SLARG(coord_gwidth), SLARG(show_mask));
   }
   dt_free_align(grid.data);
   delete modifier;

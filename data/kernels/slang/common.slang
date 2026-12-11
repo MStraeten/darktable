@@ -328,6 +328,20 @@ public float fast_mexp2f(float x)
   return asfloat((k0 >= float(0x800000u)) ? uint(k0) : 0u);
 }
 
+// fastlog2() and fastlog() of src/common/math.h, as in ../common.h
+public float fastlog2(float x)
+{
+  const uint vx = asuint(x);
+  const float mx = asfloat((vx & 0x007FFFFFu) | 0x3f000000u);
+  const float y = float(vx) * 1.1920928955078125e-7f;
+  return y - 124.22551499f - 1.498030302f * mx - fp32_div(1.72587999f, 0.3520887068f + mx);
+}
+
+public float fastlog(float x)
+{
+  return M_LN2f * fastlog2(x);
+}
+
 // we use this exp approximation to maintain full identity with cpu path
 public float dt_fast_expf(float x)
 {

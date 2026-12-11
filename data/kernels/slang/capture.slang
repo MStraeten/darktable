@@ -126,8 +126,8 @@ void prepare_blend(uint3 gid : SV_DispatchThreadID,
 [numthreads(16, 16, 1)]
 void modify_blend(uint3 gid : SV_DispatchThreadID,
                   uniform RWStructuredBuffer<float> blend, uniform StructuredBuffer<float> Yold,
-                  uniform RWStructuredBuffer<float> luminance, uniform float dthresh,
-                  uniform int width, uniform int height)
+                  uniform RWStructuredBuffer<float> luminance, uniform float offset,
+                  uniform int width, uniform int height, uniform float cv_min2)
 {
   const int icol = gid.x;
   const int irow = gid.y;
@@ -135,9 +135,6 @@ void modify_blend(uint3 gid : SV_DispatchThreadID,
 
   const int row = clamp(irow, 2, height - 3);
   const int col = clamp(icol, 2, width - 3);
-
-  const float threshold = 0.6f * fsquare(dthresh);
-  const float offset = -2.5f + 100.0f * threshold;
 
   float sum = 0.0f;
   float sum_sq = 0.0f;
@@ -163,12 +160,17 @@ void modify_blend(uint3 gid : SV_DispatchThreadID,
   const float mean_delta = sum * 0x1.861862p-5f; // / 21.0f and below
   const float mean = max(NORM_MIN, reference + mean_delta);
   const float variance = max(0.0f, sum_sq * 0x1.861862p-5f - mean_delta * mean_delta);
-  const float modified_coef_variation = dt_sqrt_refined(fp32_div(variance, mean));
-
-  const float t = log(1.0f + modified_coef_variation);
-  const float weight = dt_recip(1.0f + exp(offset - 200.0f * t));
+  const float vm = fp32_div(variance, mean);
+  float bval = 0.0f;
   const int k = irow * width + icol;
-  blend[k] = clipf(blend[k] * 1.01011f * (weight - 0.01f));
+  if(vm >= cv_min2)
+  {
+    const float modified_coef_variation = dt_sqrt_refined(vm);
+    const float t = fastlog(1.0f + modified_coef_variation);
+    const float weight = dt_recip(1.0f + dt_fast_expf(offset - 200.0f * t));
+    bval = clipf(blend[k] * 1.01011f * (weight - 0.01f));
+  }
+  blend[k] = bval;
   luminance[k] = Yold[k];
 }
 

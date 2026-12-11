@@ -556,18 +556,10 @@ void relight(uint3 gid : SV_DispatchThreadID,
   out.write(int2(x, y), pixel);
 }
 
-float fastlog2(float x)
-{
-  const uint vx = asuint(x);
-  const float mx = asfloat((vx & 0x007FFFFFu) | 0x3f000000u);
-  const float y = float(vx) * 1.1920928955078125e-7f;
-  return y - 124.22551499f - 1.498030302f * mx - 1.72587999f / (0.3520887068f + mx);
-}
-
 float thinplate(float4 x, float4 y)
 {
   const float r2 = (x.x - y.x) * (x.x - y.x) + (x.y - y.y) * (x.y - y.y) + (x.z - y.z) * (x.z - y.z);
-  return r2 * M_LN2f * fastlog2(max(1e-8f, r2));
+  return r2 * fastlog(max(1e-8f, r2));
 }
 
 [shader("compute")]
