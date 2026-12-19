@@ -865,6 +865,26 @@ if(USE_OPENCL)
   add_definitions("-DHAVE_OPENCL")
 endif(USE_OPENCL)
 
+# runs the Slang kernels from data/kernels/slang through Vulkan, or Metal on macOS
+if(USE_SLANG AND NOT APPLE)
+  find_package(Vulkan)
+  if(Vulkan_FOUND)
+    add_definitions("-DHAVE_SLANG_GPU")
+    list(APPEND SOURCES "common/slang_gpu.c" "common/slang_gpu_vulkan.c")
+    list(APPEND LIBS Vulkan::Vulkan)
+  else()
+    message(STATUS "Vulkan not found, the Slang kernels will not run")
+  endif()
+elseif(USE_SLANG AND APPLE)
+  # CMAKE_C_FLAGS, where the top CMakeLists.txt puts _DARWIN_C_SOURCE and the
+  # warning options, does not reach Objective-C
+  enable_language(OBJC)
+  add_definitions("-DHAVE_SLANG_GPU")
+  list(APPEND SOURCES "common/slang_gpu.c" "common/slang_gpu_metal.m")
+  set_source_files_properties(common/slang_gpu_metal.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-D_DARWIN_C_SOURCE;-Wall;-Wno-unknown-pragmas")
+  list(APPEND LIBS "-framework Metal" "-framework Foundation")
+endif()
+
 
 # Check for __builtin_cpu_supports here due to a bug in clang/llvm. LLVM uses
 # libgcc to provide the symbols, so if clang wasn't compiled with libgcc, the
@@ -1248,6 +1268,9 @@ set_property(SOURCE "common/interpolation.c" APPEND PROPERTY
 # The pipeline's colorspace conversions must round like the OpenCL
 # kernels in colorspaces.cl, which do not contract to fma.
 set_property(SOURCE "common/iop_profile.c" APPEND PROPERTY
+  COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
+
+set_property(SOURCE "develop/masks/detail.c" APPEND PROPERTY
   COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
 
 set_property(SOURCE "develop/masks/detail.c" APPEND PROPERTY
