@@ -21,7 +21,21 @@
 #include "develop/pixelpipe.h"
 #include "libs/lib.h"
 #include "libs/colorpicker.h"
+#ifdef HAVE_SLANG_GPU
+#include "common/slang_gpu.h"
+#endif
 #include <stdlib.h>
+
+// a cacheline may be the memory of a Slang device image that a queued
+// kernel still uses, see dt_slang_gpu_image_alias()
+static inline void _free_line(void *mem)
+{
+#ifdef HAVE_SLANG_GPU
+  dt_slang_gpu_free_align(mem);
+#else
+  dt_free_align(mem);
+#endif
+}
 
 gboolean dt_dev_pixelpipe_cache_init(dt_dev_pixelpipe_t *pipe,
                                      const int entries,

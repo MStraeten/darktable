@@ -57,6 +57,7 @@
 #include "common/mipmap_cache.h"
 #include "common/noiseprofiles.h"
 #include "common/opencl.h"
+#include "common/slang_gpu.h"
 #include "common/points.h"
 #include "common/resource_limits.h"
 #include "common/undo.h"
@@ -466,8 +467,10 @@ static int usage(const char *argv0)
          "    Enforce safe on-device cl_mem allocation.\n"
          "    Use for debugging sessions analysing cl_mem usage because of a performance penalty.\n"
          "\n"
-         "--opencl-diffstat\n"
-         "    Report statistics about OpenCL vs CPU module processing.\n"
+#endif
+#if defined(HAVE_OPENCL) || defined(HAVE_SLANG_GPU)
+         "--gpu-diffstat, --opencl-diffstat\n"
+         "    Report statistics about OpenCL or Slang vs CPU module processing.\n"
          "    Use for debugging sessions only.\n"
          "\n"
 #endif
@@ -480,7 +483,7 @@ static int usage(const char *argv0)
          "\n"
          "--dump-pipe MODULE_A,MODULE_B\n"
          "\n"
-#ifdef HAVE_OPENCL
+#if defined(HAVE_OPENCL) || defined(HAVE_SLANG_GPU)
          "--dump-diff-pipe MODULE_A,MODULE_B\n"
          "\n"
 #endif
@@ -492,12 +495,12 @@ static int usage(const char *argv0)
          "    act_on, ai, cache, camctl, camsupport, control, dev, expose,\n"
          "    hdr_merge, imageio, input, ioporder, lighttable, lua, masks,\n"
          "    memory, nan, opencl, params, perf, pipe, print, pwstorage,\n"
-         "    signal, sql, tiling, picker, undo\n"
+         "    signal, slang, sql, tiling, picker, undo\n"
          "\n"
          "    It is also possible to specify names that activate all channels\n"
          "    or a certain subset, as well as increase verbosity:\n"
          "    all     -> to debug all channels\n"
-         "    common  -> to debug imageio, opencl, params, pipe, lua and ai\n"
+         "    common  -> to debug imageio, opencl, slang, params, pipe, lua and ai\n"
          "    verbose -> when combined with debug options like '-d opencl'\n"
          "               provides more detailed output. To activate verbosity,\n"
          "               use the additional option '-d verbose'\n"
@@ -1549,6 +1552,7 @@ int dt_init(int argc,
           !strcmp(darg, "picker") ? DT_DEBUG_PICKER :
           !strcmp(darg, "ai") ? DT_DEBUG_AI : // AI related stuff.
           !strcmp(darg, "hdr_merge") ? DT_DEBUG_HDR_MERGE : // HDR bracket merge + auto-alignment
+          !strcmp(darg, "slang") ? DT_DEBUG_SLANG : // gpu accel via the Slang kernels
           0;
         if(dadd)
           darktable.unmuted |= dadd;
@@ -1738,7 +1742,7 @@ int dt_init(int argc,
         darktable.pipe_cache = FALSE;
         argv[k] = NULL;
       }
-      else if(!strcmp(argv[k], "--opencl-diffstat"))
+      else if(!strcmp(argv[k], "--gpu-diffstat") || !strcmp(argv[k], "--opencl-diffstat"))
       {
         darktable.cldiff_stats = TRUE;
         argv[k] = NULL;
@@ -2415,6 +2419,9 @@ int dt_init(int argc,
   else
     dt_opencl_init(darktable.opencl, options, print_statistics);
 
+  // runs in the background, and only with slang_gpu set
+  dt_slang_gpu_prepare();
+
   // must come before mipmap_cache, because that one will need to access image dimensions stored in here:
   dt_image_cache_init();
 
@@ -2688,6 +2695,10 @@ int dt_init(int argc,
   dt_capabilities_add("nonapple");
 #endif
 
+#ifdef HAVE_SLANG_GPU
+  dt_capabilities_add("slang");
+#endif
+
 #ifdef HAVE_OPENCV
   // gates the HDR alignment preferences: without OpenCV the whole merge
   // auto-alignment path is compiled out, so those prefs are shown greyed out
@@ -2854,6 +2865,7 @@ void dt_cleanup()
   g_list_free_full(darktable.iop_order_rules, free);
   darktable.iop_order_rules = NULL;
   dt_opencl_cleanup(darktable.opencl);
+  dt_slang_gpu_cleanup();
   free(darktable.opencl);
   darktable.opencl = NULL;
 #ifdef HAVE_GPHOTO2

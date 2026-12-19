@@ -4,6 +4,16 @@ on:
   schedule:
     - cron: "0 0 * * *"
   workflow_dispatch:
+  # slang-benchmark is a fork-only integration branch: republish the tester
+  # builds on every merge into it. Schedule-only workflows never register on
+  # forks, so a push trigger is the only way the nightly runs there.
+  push:
+    branches: [slang-benchmark]
+
+# a second merge while packages are still building supersedes the first
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
@@ -11,7 +21,7 @@ permissions:
 
 jobs:
   AppImage:
-    if: github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' && github.repository != 'darktable-org/darktable' || github.event_name != 'push' && (github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch')
     name: Nightly darktable AppImage
     runs-on: ${{ matrix.os }}
     strategy:
@@ -101,7 +111,9 @@ jobs:
             python3-jsonschema \
             xsltproc \
             zlib1g-dev \
-            appstream
+            appstream \
+            curl \
+            libvulkan-dev
       - name: Add PPA for newer multimedia libs (x86_64 only)
         if: runner.arch != 'ARM64'
         run: |
@@ -182,10 +194,38 @@ jobs:
           # for release builds, for nightly builds the build script does the
           # right thing even if this environment variable is not present.
           echo "DARKTABLE_APPIMAGE_UPDATE=release" >> $GITHUB_ENV
+      - name: Install the Slang compiler
+        run: |
+          slangc=$(./src/.ci/install-slangc.sh "${{ github.workspace }}/slang")
+          dirname "${slangc}" >> "$GITHUB_PATH"
+      - name: Fetch ONNX Runtime
+        run: |
+          # GitHub Actions runners get 404 for every microsoft/onnxruntime
+          # release download and releases API call, so FindONNXRuntime.cmake
+          # cannot fetch it and configure stops at "ONNX Runtime not found".
+          # The NuGet package of the version the module pins carries the
+          # Linux libraries and headers too; unpack it into
+          # src/external/onnxruntime, which the module searches first
+          ver=1.24.4
+          sha=4b978d5065b85e7004b6c6f60ca494bd978fbe6836cbf0a0b52d82b61ab99638
+          case "${{ runner.arch }}" in
+            X64)   rid=linux-x64 ;;
+            ARM64) rid=linux-arm64 ;;
+          esac
+          grep -q "ONNXRUNTIME_VERSION \"${ver}\"" src/cmake/modules/FindONNXRuntime.cmake || {
+            echo "FindONNXRuntime.cmake no longer pins ${ver}: update this step"; exit 1; }
+          curl -fsSL --retry 3 -o ort.nupkg "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/${ver}"
+          echo "${sha}  ort.nupkg" | sha256sum -c -
+          dst=src/src/external/onnxruntime
+          mkdir -p "${dst}/include" "${dst}/lib"
+          unzip -q -j ort.nupkg 'build/native/include/*' -d "${dst}/include"
+          unzip -q -j ort.nupkg "runtimes/${rid}/native/*" -d "${dst}/lib"
+          ls -l "${dst}/lib"
+          rm ort.nupkg
       - name: Build AppImage
         run: |
           cd src
-          bash tools/appimage-build-script.sh
+          bash tools/appimage-build-script.sh --enable-slang
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
@@ -194,7 +234,7 @@ jobs:
           retention-days: 1
 
   Windows:
-    if: github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' && github.repository != 'darktable-org/darktable' || github.event_name != 'push' && (github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch')
     name: Nightly darktable Windows
     runs-on: ${{ matrix.os }}
     strategy:
@@ -274,6 +314,8 @@ jobs:
             pugixml:p
             SDL2:p
             sqlite3:p
+            vulkan-headers:p
+            vulkan-loader:p
             webp-pixbuf-loader:p
             zlib:p
           update: true
@@ -310,6 +352,10 @@ jobs:
       - name: Update Lensfun data
         run: |
           lensfun-update-data
+      - name: Install the Slang compiler
+        run: |
+          slangc=$($(cygpath ${SRC_DIR})/.ci/install-slangc.sh "$(cygpath '${{ github.workspace }}')/slang")
+          echo "ECO=${ECO} -DUSE_SLANG=ON -DSLANGC_EXECUTABLE=$(cygpath -m "${slangc}")" >> "$GITHUB_ENV"
       - name: Build and Install
         run: |
           cmake -E make_directory "${BUILD_DIR}"
@@ -342,7 +388,7 @@ jobs:
           retention-days: 1
 
   macOS:
-    if: github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' && github.repository != 'darktable-org/darktable' || github.event_name != 'push' && (github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch')
     name: Nightly darktable macOS
     runs-on: ${{ matrix.build.os }}
     strategy:
@@ -401,6 +447,12 @@ jobs:
       - name: Cancel workflow if job fails
         if: ${{ failure() }}
         uses: andymckay/cancel-action@0.5
+      - name: Install the Slang compiler and the Metal toolchain
+        run: |
+          # Xcode 26 ships the metal compiler as a separate component
+          xcodebuild -downloadComponent MetalToolchain
+          slangc=$(./src/.ci/install-slangc.sh "${{ github.workspace }}/slang")
+          echo "ECO=${ECO} -DUSE_SLANG=ON -DSLANGC_EXECUTABLE=${slangc}" >> "$GITHUB_ENV"
       - name: Build and Install
         run: |
           cmake -E make_directory "${BUILD_DIR}";
@@ -450,6 +502,31 @@ jobs:
           git push origin --delete nightly
           git tag nightly
           git push origin nightly
+          popd
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout slang-benchmark to update its nightly tag
+        if: github.event_name == 'push'
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+          path: src
+          fetch-depth: 1
+      - name: Force move 'nightly_slang-benchmark' tag
+        if: github.event_name == 'push'
+        run: |
+          pushd src
+          # same as for 'nightly' above: release-action leaves an existing tag
+          # where it is, so the release would keep pointing at the first push
+          git push origin --delete nightly_${{ github.ref_name }} || true
+          git tag nightly_${{ github.ref_name }}
+          # once the tag is gone GitHub turns the release into a hidden draft,
+          # so a transient server error here must not leave it deleted
+          for delay in 2 4 8 16 0; do
+            git push origin nightly_${{ github.ref_name }} && break
+            [ "$delay" = 0 ] && exit 1
+            sleep "$delay"
+          done
           popd
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
