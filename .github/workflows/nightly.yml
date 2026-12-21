@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   AppImage:
-    if: github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch'
+    if: github.repository == 'darktable-org/darktable'
     name: Nightly darktable AppImage
     runs-on: ${{ matrix.os }}
     strategy:
@@ -194,7 +194,7 @@ jobs:
           retention-days: 1
 
   Windows:
-    if: github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch'
+    if: github.repository == 'darktable-org/darktable'
     name: Nightly darktable Windows
     runs-on: ${{ matrix.os }}
     strategy:
@@ -342,7 +342,7 @@ jobs:
           retention-days: 1
 
   macOS:
-    if: github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch'
+    if: github.repository == 'darktable-org/darktable' || (github.repository == 'MStraeten/darktable' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'slangMetal')))
     name: Nightly darktable macOS
     runs-on: ${{ matrix.build.os }}
     strategy:
@@ -371,11 +371,11 @@ jobs:
       GENERATOR: ${{ matrix.generator }}
       TARGET: ${{ matrix.target }}
     steps:
-      - name: Checkout darktable master branch
+      - name: Checkout darktable branch
         run: |
           # Note that we can't make a shallow clone to reduce clone traffic and time, as we have to
           # fetch the entire history to correctly generate the version for the disk image filename
-          git clone -b ${{ github.ref_name }} https://github.com/${{ github.repository }} src
+          git clone -b ${{ github.repository == 'MStraeten/darktable' && 'slangMetal' || github.ref_name }} https://github.com/${{ github.repository }} src
           pushd src
           git submodule init
           git config submodule.src/tests/integration.update none
@@ -430,17 +430,18 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     needs: [AppImage, Windows, macOS]
+    if: always() && needs.macOS.result == 'success' && (github.repository != 'darktable-org/darktable' || (needs.AppImage.result == 'success' && needs.Windows.result == 'success'))
     steps:
-      - name: Checkout master to update 'nightly' tag
-        if: github.ref_name == 'master' # will be true only for nightly builds
+      - name: Checkout branch to update 'nightly' tag
+        if: (github.repository == 'darktable-org/darktable' && github.ref_name == 'master') || (github.repository == 'MStraeten/darktable' && (github.event_name == 'schedule' || github.ref_name == 'slangMetal'))
         uses: actions/checkout@v7
         with:
-          ref: master
+          ref: ${{ github.repository == 'MStraeten/darktable' && 'slangMetal' || 'master' }}
           submodules: false
           path: src
           fetch-depth: 1
       - name: Force move 'nightly' tag
-        if: github.ref_name == 'master' # will be true only for nightly builds
+        if: (github.repository == 'darktable-org/darktable' && github.ref_name == 'master') || (github.repository == 'MStraeten/darktable' && (github.event_name == 'schedule' || github.ref_name == 'slangMetal'))
         run: |
           pushd src
           # Delete and recreate nightly tag instead of just force retargeting.
@@ -469,7 +470,7 @@ jobs:
         with:
           allowUpdates: true     # required to allow nightly release updates
           removeArtifacts: true  # we don't want to pile up old artifacts in the nightly release
-          tag: ${{ github.ref_name == 'master' && 'nightly' || (startsWith(github.ref, 'refs/tags/') && github.ref_name || format('nightly_{0}', github.ref_name)) }}
+          tag: ${{ ((github.repository == 'darktable-org/darktable' && github.ref_name == 'master') || (github.repository == 'MStraeten/darktable' && (github.event_name == 'schedule' || github.ref_name == 'slangMetal'))) && 'nightly' || (startsWith(github.ref, 'refs/tags/') && github.ref_name || format('nightly_{0}', github.ref_name)) }}
           prerelease: true
           # We don't want a stable release that is in the process of being prepared
           # and not yet ready for publication to be visible
